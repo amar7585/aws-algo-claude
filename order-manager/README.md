@@ -250,9 +250,13 @@ drop are caught. `p2b_unit.py` in the notes.
    - Afterwards: `position_master` 11 rows (none from the smokes, none open), `option_paper_position` 0 rows,
      error-notifier not invoked.
 
-**NOT yet exercised: a real Dhan read.** The stored token expired at 08:30 today (no weekend mint), so an option
-buy cannot be smoked until Monday's 07:30 mint. The first real option-chain read is Monday's first entry, unless a
-dry-run ENTRY is run before 09:15 on Monday.
+**First live session Mon 2026-11-30: ALL PASS** (the one-day runner, F5). The first real Dhan reads were the
+day's first entry (no dry-run ENTRY was run before it). 5 steps, 4 of them with an option fill; 2 option rows
+(25850 PE, 25850 CE), day ₹+8,482.73 net of estimated charges. Each fill was ₹1.20–2.25 per unit from the
+poller's stored price 13–16 s earlier. **The time per step, from this function's own log lines (all on a new
+connection):** option buy 6.99 / 6.89 s (the expiry list + the option chain, paced 3.1 s apart), option sell
+3.96 / 3.82 s (one quote), a step with no option (WATCH ENDED) 3.47 s. Messages still reached the phone
+132–135 s after the candle closed. Not yet exercised: a T1 sale, a kill-switch close, a DAILY LOSS EXIT.
 
 **Rollback:** `aws lambda update-function-configuration --function-name order-manager --environment
 "Variables={}"` (switch off = the old behaviour). The old code is version 2 (`EUUQoC7Y…`). The option table can stay.
@@ -326,8 +330,8 @@ second.
   - the README's kill-switch statement on a temp copy of `risk_control` with the new column carries ₹20,000 into
     the kill row.
   - **Afterwards:** no option table, no new column on the real `risk_control` (still 2 rows), no temp table left.
-- The deploy and its dry-run smokes are done (section above). **Still not measured:** the latency added per step
-  (the first real Dhan read is Monday 2026-11-30's).
+- The deploy and its dry-run smokes are done (section above). The latency added per step was measured live on
+  2026-11-30 (the deploy section above).
 
 ## Deployment shape
 

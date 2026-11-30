@@ -11,7 +11,7 @@ row, `set_at` 1795439523: kill switch off, max open 4, max 8 trades per day, dai
 no deploy. First read live: Wed 2026-11-25. Plan: `p3-limits-plan-2026-11-23.md` in the notes.
 
 **Since 2026-11-28 18:08 IST the daily loss is ₹20,000 on the paper option record** (row `set_at` 1795869514:
-4 / 8 / NULL / 20000, 'option paper deploy'; first live tick Mon 2026-11-30). See the option-rupee sections below.
+4 / 8 / NULL / 20000, 'option paper deploy'; live since Mon 2026-11-30, first day ALL PASS). See the option-rupee sections below.
 
 ```
 pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Event, + run)--> strategy-manager --> playbooks
@@ -128,6 +128,10 @@ day, `daily_loss_limit` NULL, **`daily_loss_limit_rupees` 20000**, `set_by` 'opt
 
 - **No smoke of this function.** A direct invoke would run strategy-manager and the playbooks. Its SQL was tested on
   Neon temp tables; its first run is Monday's first tick.
+- **First live session Mon 2026-11-30: ALL PASS** (the one-day runner, R + F5): 76 decisions == the replay
+  (75 exact, 1 alert / tick order); the option figure within tolerance of the replay's on 75 (the 15:05 one had
+  no stored price to compare). One Dhan quote was rate-limited at 14:52:02 and the retry worked. Lowest figure
+  of the day ₹−470, so the DAILY LOSS EXIT was not exercised; nor was the kill switch.
 - **Rollback:**
   - `aws lambda update-function-code` back to version 1's code (or repoint);
   - plus a `risk_control` row with `daily_loss_limit` 500 and the rupee column NULL;

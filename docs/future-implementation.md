@@ -4,7 +4,7 @@
 
 This file records work Amar has agreed to but that is not built yet. For each piece it gives the decision (in Amar's words where they matter), what exists today, and what is still open. Discussed 2026-11-20. Numbers are measured and dated, and must be re-measured, not edited, when behaviour changes.
 
-Section 1 is built for every playbook: since P2b (2026-11-23) the risk manager owns both rules. Sections 2 and 3 were planned in detail on 2026-11-22; P1, P2a, P2b and P3 (the O1 limits) of that plan are live (2026-11-23), and paper trading on the 1 ITM option is deployed (2026-11-28, first live Mon 2026-11-30). The Dhan order phases are parked (2026-11-28). See section 5.
+Section 1 is built for every playbook: since P2b (2026-11-23) the risk manager owns both rules. Sections 2 and 3 were planned in detail on 2026-11-22; P1, P2a, P2b and P3 (the O1 limits) of that plan are live (2026-11-23), and paper trading on the 1 ITM option is live (deployed 2026-11-28; the first session, Mon 2026-11-30, validated ALL PASS). The Dhan order phases are parked (2026-11-28). See section 5.
 
 ---
 
@@ -241,7 +241,16 @@ The P5 plan (Dhan orders) started on 2026-11-28 and stopped at the static-IP que
 - Trend exits re-run on option prices: strike depth was the only robust gain: 1 ITM +₹36k over ATM [+14k..+62k], 2 ITM +₹67k [+21k..+120k], about the same drawdown. Exit variants on option prices: the live exits are near the best; stop to entry at 0.5R / 0.75R clearly worse; all 3 lots at T1 worse; 1 lot at T1 +₹21k [−0.5k..+51k], not taken.
 - The rupee limit (1 ITM, net +₹206,497 with no limit): every limit under ₹20,000 costs money (₹5k −138k, ₹10k −86k, ₹15k −19k); ₹20,000 stops only 2026-10-28, at its own final result; the worst day with no limit −₹20,607.
 
-**Built and deployed 2026-11-28 18:07–18:09 IST** (a Saturday; Amar "deploy now"): the migration, [order-manager](../order-manager/README.md) `0b6JDpBs…` with `OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST, [risk-manager](../risk-manager/README.md) `hcXjKr4u…`, the new `risk_control` row. Both roles read `/algo/dhan/token`. Data reads only: no order API, so no static IP. **Not yet exercised:** a real Dhan read (the stored token expired Sat 08:30; the first is Monday's), the risk manager's live path, the time added per step.
+**Built and deployed 2026-11-28 18:07–18:09 IST** (a Saturday; Amar "deploy now"): the migration, [order-manager](../order-manager/README.md) `0b6JDpBs…` with `OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST, [risk-manager](../risk-manager/README.md) `hcXjKr4u…`, the new `risk_control` row. Both roles read `/algo/dhan/token`. Data reads only: no order API, so no static IP.
+
+**First live session Mon 2026-11-30: ALL PASS** (the one-day runner, its F5 section; `report_1130.md` in the git-ignored `validation-2026-11-30/`). The first real Dhan reads and the risk manager's live path ran all day, with no error:
+- **2 positions, 2 option rows, 4 fills.** Sweep SHORT 10:40: NIFTY 01DEC 25850 PE bought 119.90, sold 117.95 (EXIT 10:50), **₹−470.37** net of estimated charges. Trend LONG 12:50: NIFTY 01DEC 25850 CE bought 150.00, sold 196.50 (TIME EXIT 15:10), **₹+8,953.10**. Day **₹+8,482.73** (the index: +113.40 point-lots).
+- **The fill vs the poller's stored price 13–16 s earlier:** ₹1.20–2.25 per unit.
+- **The time per order-manager step** (all on a new connection): option buy 6.99 / 6.89 s, option sell 3.96 / 3.82 s, a step with no option (WATCH ENDED) 3.47 s. Messages still reached the phone 132–135 s after the candle closed.
+- **risk-manager:** 76 decisions == the replay (75 exact, 1 alert / tick order). One Dhan quote was rate-limited (14:52:02) and the retry worked. The day's lowest option figure was ₹−470, far from ₹20,000.
+- **The option fill is Dhan's price when order-manager runs**, about 2 minutes after the candle close the index record uses, so the option result does not follow the index point for point: the sweep lost 11.2 index points (−₹2,184 on the index) but ₹−470 on the PE.
+
+**Not yet exercised:** T1 (either playbook), the kill switch, the DAILY LOSS EXIT.
 
 ### Build order
 
@@ -252,7 +261,7 @@ The P5 plan (Dhan orders) started on 2026-11-28 and stopped at the static-IP que
 | P2a | the sweep records every entered trade through `order-manager` (trend moved into P2b), its own messages unchanged | **deployed 2026-11-22 22:16 IST** (sweep `6+z2tBAr…`). Its two-session live check was skipped: no sweep trade ran through it before P2b, on Amar's call |
 | P2b | `risk-manager` (with `risk_control`), the context v4 `run` decision, trend exit mode with the decided rule, time / forced exits, REJECTED signals, every trade message through `order-manager` (the sweep's own 15:00 / 15:15 kept as the register's record) | **live 2026-11-23 17:22 IST**, deployed after the close; first session Wed 2026-11-25. Offline: whole-chain replay on 87 sessions = P0 (161 positions, 5,248.11 point-lots; O1 4,901.89), 29/29 mutations caught; the smoke on 11-23's final tick sent nothing. Deploy log + rollbacks in the [risk-manager README](../risk-manager/README.md) |
 | P3 | the O1 limits into `risk_control` | **in force 2026-11-23 18:42 IST** (Amar: "Approve P3, insert O1 now"): one row, no code change, no deploy; first session Wed 2026-11-25. Before it: the O1 chain re-run on the deployed code = 4,901.89 point-lots, 4 REFUSED (all trend: 10-27 max trades, 11-02 max open). After it: the live row through risk-manager's own rules offline, 14/14 |
-| Option paper | the paper 1 ITM option in `option_paper_position` (order-manager), the ₹20,000 option-rupee daily loss (risk-manager) | **deployed 2026-11-28 18:08 IST**, first live Mon 2026-11-30. Offline tests ALL PASS (10/10 mutations); the 11 live positions of 11-25..11-27 = the measured 1 ITM, 11/11; the Neon temp-table test passed; switch-off == the previous code on 14 steps |
+| Option paper | the paper 1 ITM option in `option_paper_position` (order-manager), the ₹20,000 option-rupee daily loss (risk-manager) | **deployed 2026-11-28 18:08 IST; live since Mon 2026-11-30** (first day ALL PASS: 2 option rows, ₹+8,482.73; buy step ~7 s). Offline tests ALL PASS (10/10 mutations); the 11 live positions of 11-25..11-27 = the measured 1 ITM, 11/11; the Neon temp-table test passed; switch-off == the previous code on 14 steps |
 | P5 / P6 | Dhan order placement / Dhan's kill switch | **parked 2026-11-28** (paper trading). Dhan's order APIs need a whitelisted static IP (SEBI rule), i.e. a VPC + NAT + Elastic IP for a Lambda — an architecture call, not pursued. Each its own plan + approval; **they act on the live account** |
 
 ### Measured at the P1 deploy, open to decide
