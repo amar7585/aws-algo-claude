@@ -21,6 +21,19 @@ on no-trend days (Amar, 2026-11-09).
 | Writes | **nothing** — its log; since P2b `order-manager` records its steps and sends its message |
 | Secrets | **none** since 2026-11-25 (`/algo/telegram/brief` until then; unused since P2b) |
 
+## Since 2026-12-01: carries the risk manager's confidence score on its entry — DEPLOYED 2026-12-01
+
+**Record only.** The risk manager hands every playbook its trend confidence score in `run` (structure + levels,
+−2..+2; [risk-manager README](../risk-manager/README.md)).
+- When the score was read on the entry's own trigger candle, this playbook adds its side's score to the ENTRY (or
+  REJECTED) as `confidence`.
+- order-manager stores it and adds one line to the message.
+- **Unchanged:** the setup, the gate, entry, stop, R, T1, the exits and the lots. A score read on another candle, or
+  none, means no field.
+- Whole-chain check on 2026-11-27: the six shorts carry +1, +1, +1, +1, +2, +2, and everything else is identical.
+- **Deployed 2026-12-01 08:53:22 IST**, CodeSha256 `+I59NxaMvlAaSB4SRQ0BnUKnJPwcfJa5lWlFIIc55q8=` (7 modules; only
+  `handler` changed). **Rollback: version 5 = `xNMXvVTv…`.** Committed + pushed: 03e25ae.
+
 ## 2026-11-25: its own Telegram code removed — DEPLOYED 2026-11-25
 
 **Amar 2026-11-25 ("Do both", the cleanup).** Since P2b `order-manager` sends the message, so `notify.py` (imported by

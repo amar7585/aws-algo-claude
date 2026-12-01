@@ -26,7 +26,7 @@ flowchart TD
 
     subgraph STRAT["The strategy plane - chained, not scheduled"]
         PD["<b>pattern-detector</b><br/><i>invoked - the two-clock turn rule<br/>LOG-ONLY since 2026-11-09 16:04</i>"]
-        RM["<b>risk-manager</b><br/><i>invoked - kill switch, hard rules, limits<br/>live since 2026-11-23 17:22</i>"]
+        RM["<b>risk-manager</b><br/><i>invoked - kill switch, hard rules, limits<br/>+ the confidence score (record only, 2026-12-01)<br/>live since 2026-11-23 17:22</i>"]
         MGR["<b>strategy-manager</b><br/><i>invoked - a PURE ROUTER</i>"]
         OM["<b>order-manager</b><br/><i>sync, one signal per call<br/>the only writer of position_master</i>"]
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
@@ -110,11 +110,11 @@ Read in clock order, a weekday looks like this:
 | immediately after | `pattern-detector` | **invoke** | no table (log only since 2026-11-09 16:04) |
 | 09:36–15:31 every 5 min (71 runs) | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
 | as the poller's last step, every tick (v2.1, live since 2026-11-09 16:04) | `pattern-recorder` | **invoke** | `pattern_events`; then hands each alert and (since 2026-11-14) the tick on — to `risk-manager` since 2026-11-23. Its alerts went to Telegram too until 2026-11-23 23:33 |
-| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`) |
+| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only) |
 | on each v2.1 alert, once — and on every tick (since 2026-11-14); from `risk-manager` since 2026-11-23 | `strategy-manager` | **invoke** | nothing |
 | then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
-| on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master`, `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + one option line, once) |
+| on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once) |
 | 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it reads, writes nothing |
 | on failure only | `error-notifier` | log subscription | Telegram |
 
@@ -553,6 +553,12 @@ never sends a message twice. Since 2026-11-28 (live since Mon 2026-11-30) an app
 changes quantity also buys or sells the paper 1 ITM option in the same transaction (CE one strike
 below ATM for a long, PE one strike above for a short; nearest weekly, the next on its expiry day)
 and adds one option line to the message. Exits are still decided on the index.
+
+**Since 2026-12-01 08:53 IST `run` also carries the trend confidence score — record only.** On every alert and tick
+the risk manager works out, for each side, structure (the agreed clear swings on today's 5-min candles) + levels
+(ORH / PDH / call wall broken; the mirror for a short), −2..+2. A playbook that enters on that same candle carries
+its side's score on the ENTRY; `order-manager` stores it in `position_master.confidence` and adds one line to the
+entry message. It changes no mode, lot, limit or exit; sizing by it is a later decision.
 
 **The manager runs only on a v2.1 alert** (since 2026-11-09 16:04). On each
 5-minute poller tick, `pattern-recorder` re-derives the session's pattern events.

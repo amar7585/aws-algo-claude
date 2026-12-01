@@ -13,6 +13,9 @@ no deploy. First read live: Wed 2026-11-25. Plan: `p3-limits-plan-2026-11-23.md`
 **Since 2026-11-28 18:08 IST the daily loss is ₹20,000 on the paper option record** (row `set_at` 1795869514:
 4 / 8 / NULL / 20000, 'option paper deploy'; live since Mon 2026-11-30, first day ALL PASS). See the option-rupee sections below.
 
+**Since 2026-12-01 08:53 IST it also works out the trend confidence score, RECORD ONLY** (section below): code
+`xPSb//xD…`, rollback version 2 = `hcXjKr4u…`.
+
 ```
 pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Event, + run)--> strategy-manager --> playbooks
 ```
@@ -20,7 +23,7 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip, 7 modules since 2026-11-28 (`handler`, `rules`, `db`, `ordermgr`, `config`, + `dhan`, `params`; 5 before); layers `neon-db-driver` + `neon-access`. Code `hcXjKr4u…` since 2026-11-28 18:08 IST (rollback version 1 = `KsSFZbsj…`) |
+| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`) |
 | Reads | `algo.risk_control` (row in force), `algo.position_master` (today, all playbooks), `algo.trading_holiday`, and since 2026-11-28 `algo.option_paper_position` (today) — read-only; one batched Dhan quote while an option is open (a data read) |
 | Writes | nothing. Kill-switch closes go through `order-manager` |
 | Invokes | `strategy-manager` (Event), `order-manager` (sync, kill-switch closes only) |
@@ -47,6 +50,59 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
     position carries that exit reason). From the 15:10 candle the time exit wins.
 - **Run block:** tick playbooks (sweep) get a mode on every tick; alert playbooks (trend) on their alert, and on a
   tick only while they hold a position **entered on or before the tick's newest candle**, never `entry_exit`.
+  Since 2026-12-01 every playbook's block also carries `confidence` (below). The run version stays 1, because the
+  key is optional and nothing that read the block before reads it.
+
+## The trend confidence score — RECORD ONLY, since 2026-12-01 ([confidence.py](confidence.py), pure)
+
+**Why (Amar 2026-11-30):**
+- Market structure is a confirmation, never the decider ("structure can break anytime").
+- It gives a confidence score for the trend: "for now it is only fixed lot size", and later the lot size may follow
+  the score.
+- It lives here, for every playbook: "yes in risk manager".
+
+**Measured before deciding** (the trend playbook's trades, on the index and the 1 ITM option; read-only,
+`pattern-recorder/replay/out/confidence-score-2026-11-30/`, git-ignored):
+- **Structure** was the one input that went with better trades. With the trade: ₹+2,138 a trade, PF 2.45 (77 trades
+  from 21 Sep). Mixed / none: ₹−313, PF 0.86. The same held on the 199 trades from July.
+- **Levels:** only one broken was the weakest band.
+- **Breadth (advance / decline), the last 15 minutes of futures volume and the candle patterns** did not help. Two of
+  them read the wrong way, so an equal-weight score of all five did worst on its high band.
+- **Decided ("Yes, structure base"):** the score = structure + levels. The other three are parked and re-measured with
+  more sessions, after 2026-12-11.
+- **Built record-only ("build righ away")** and deployed 2026-12-01.
+
+**The score.** Computed on every alert and tick, for both sides, at the newest closed candle:
+
+| part | how | value |
+|---|---|---|
+| structure | the agreed 28 Nov clear-swing walk on today's index 5-min candles: a swing counts only once price breaks the extreme it came from, and its pullback is at least the session's average candle range so far. The newest confirmation decides: a new high after a clear pullback whose low is above the previous swing low = `up`; the mirror = `down`; a new extreme out of a lower low / higher high = `mixed`; none yet = `none` | +1 agrees with the side, −1 against, 0 mixed / none |
+| levels | ORH, PDH (the daily read) and the call wall (the snapshot) broken on the newest close. A short uses ORL, PDL and the put wall. The wall is left out before the first 15-min row | +1 all broken, 0 two of three, −1 fewer |
+| score | structure + levels | −2 .. +2 |
+
+- There is **no score before the opening range is complete** (09:15–09:25 candles).
+- It is logged on every run (`confidence long +1 short -1 (structure up, levels 2/3 / 0/3)`) and handed to every
+  playbook in `run`.
+- **A playbook carries its side's score on an ENTRY / REJECTED made on that same candle.** order-manager stores it in
+  `position_master.confidence` and adds one line to the opening message.
+- **It changes no mode, lot, limit or exit.**
+- **Fail loudly:** it reads only the payload and raises on nothing but a bug. Checked offline on 8,625 ticks over
+  115 sessions with no raise. A raise would stop that tick's playbooks.
+
+**Checked before deploy (offline):**
+- the score == the measurement's structure and levels on all 330 scored trades;
+- the whole chain (risk-manager → strategy-manager → both playbooks → the real order-manager) on 2026-11-27 and
+  2026-11-30: every order-manager signal, message and stored position is identical to the deployed code's, apart
+  from the score and its message line;
+- the live daily read == the previous session's candles on 50 of 51 sessions (11-09, after the Muhurat Sunday,
+  differs).
+
+**Deployed 2026-12-01 08:53:39 IST** (Amar "Logged in, deploy"; before the session's first run at 09:36), with the
+migration and order-manager / both playbooks just before it.
+- Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` (8 modules).
+- **Rollback: version 2 = `hcXjKr4u…`**; the playbooks and order-manager then simply see no score.
+- No smoke here: a real invoke would run the chain.
+- Committed + pushed: 03e25ae.
 
 ## Kill switch / limits — Amar's INSERTs
 

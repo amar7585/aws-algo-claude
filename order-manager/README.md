@@ -25,9 +25,9 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | Layers | `neon-db-driver` + `neon-access` |
 | Trigger | **synchronous invoke** by a playbook or the risk manager. P1 (2026-11-22 21:16 IST): called by nothing. The sweep calls it since P2a (2026-11-22 22:16 IST); the trend playbook and `risk-manager` since P2b (2026-11-23) |
 | Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only) |
-| Writes | `algo.position_master` and, since 2026-11-28, `algo.option_paper_position` — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql)) |
+| Writes | `algo.position_master` and, since 2026-11-28, `algo.option_paper_position` — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
-| Status | **running.** P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; **option paper `0b6JDpBs…` since 2026-11-28 18:08 IST** (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST; rollback version 2 = `EUUQoC7Y…`). Committed + pushed (eb8827b) |
+| Status | **running.** P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); **the confidence score `S+ZcDcpZ…` since 2026-12-01 08:52:51 IST** (rollback version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
 
 ## The contract — `contract_version` 1
 
@@ -44,10 +44,22 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
    "direction": "short", "price": "<fill>", "lots": 3,
    "stop_loss": "<stop>", "t1_target": "<T1>", "target": "<T2>", "risk_pts": "<entry - stop>",
    "watch": false, "refused_reason": null,
-   "message": "<the playbook's own text, word for word; null = record only>"}}
+   "message": "<the playbook's own text, word for word; null = record only>",
+   "confidence": {"score": 1, "structure": "up", "s_structure": 1, "levels": "2/3", "s_levels": 0, "at": "<candle START>"}}}
 ```
 
 **Kinds:** `ENTRY`, `REJECTED`, `T1`, `EXIT` (with `watch: true` for the sweep's exit-and-watch), `WATCH ENDED`, `RE-ENTRY`, `STOP`, `TARGET`, `TRAIL`, `STOP MOVE`, `TIME EXIT`, `DAILY LOSS EXIT`, `KILL SWITCH EXIT`.
+
+**`confidence` (optional, since 2026-12-01, RECORD ONLY):** the risk manager's trend confidence score for the
+signal's side ([risk-manager README](../risk-manager/README.md)), carried by a playbook on an `ENTRY` / `REJECTED`
+made on the candle it was read on.
+- Validated: an object with an int `score` and text `structure` and `levels`, on an opening kind only. Anything else
+  raises.
+- Stored in `position_master.confidence` (jsonb, NULL when absent).
+- One line is added to the opening message, before the option line:
+  `confidence +1 (structure up, levels 2/3 broken) - record only, lots unchanged`.
+- It changes nothing else, and `contract_version` stays 1: the field is optional, and a caller without it behaves as
+  before.
 
 **The answer:**
 
@@ -232,6 +244,30 @@ the risk manager's kill-switch closes, so the ~1.5 s it took per call reached th
 **Verified offline 2026-11-23:** the second call reuses the connection and checks it; a dead one is closed and
 replaced; a failed call raises and drops it; warm handler calls share one. Mutations removing the check or the
 drop are caught. `p2b_unit.py` in the notes.
+
+## The confidence score on the record — DEPLOYED 2026-12-01 08:52:51 IST (Amar: "Logged in, deploy")
+
+**Record only** (Amar 2026-12-01: "build righ away"). The risk manager's trend confidence score (structure + levels,
+−2..+2; [risk-manager README](../risk-manager/README.md)) rides on a playbook's opening signal as `confidence`
+(contract above).
+- **Store:** `positions._insert` puts it on the new row; `db.insert_position` writes it as `%s::jsonb` (JSON text;
+  NULL when absent).
+- **Message:** `handler.apply` adds one line to the opening message, before the option line.
+- **Refused:** a score on a non-opening step, or one of the wrong shape, raises.
+
+**Migration** [2026-12-01-position-confidence.sql](../migrations/2026-12-01-position-confidence.sql), applied
+~08:52 IST before this deploy: `position_master.confidence jsonb` (nullable; the 13 rows then in the table stay NULL).
+The code that ran before it writes its columns by name, so the column was harmless to it.
+
+**Checked:**
+- offline: validate / insert / jsonb with a fake cursor (33 columns = placeholders = params);
+- the whole chain on 11-27 / 11-30, identical apart from the score;
+- **the smoke after deploy, a dry run** of a REJECTED carrying a score:
+  - it inserted through the new column on the real table (position 20 inside the rolled-back transaction);
+  - the confidence line was on the would-send text; nothing was sent;
+  - rolled back: still 13 rows, no smoke row. The identity id 20 is used up, which is harmless.
+- Code `S+ZcDcpZqtMcJOgZe9oPIt86Z2U36sKSLpf6Dhjkg8w=` (8 modules). **Rollback: version 3 = `0b6JDpBs…`**; the column
+  stays and is ignored.
 
 ## Paper trading on the option — DEPLOYED 2026-11-28 18:08 IST (Amar: "deploy now"), first live session Mon 2026-11-30
 

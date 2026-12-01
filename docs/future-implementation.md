@@ -252,6 +252,54 @@ The P5 plan (Dhan orders) started on 2026-11-28 and stopped at the static-IP que
 
 **Not yet exercised:** T1 (either playbook), the kill switch, the DAILY LOSS EXIT.
 
+### The trend confidence score (record only, deployed 2026-12-01)
+
+**Where it came from.** On 2026-11-30 the trend playbook entered at 12:50 (the PDH hold). Amar's read was that
+12:00 was the trade: the 15-min structure was broken, the range broke out, and the swings made higher highs and
+higher lows.
+- **The market-structure entry, measured** (git-ignored `pattern-recorder/replay/out/market-structure-2026-11-30/`):
+  - the rule: clear-swing HH + HL, a close beyond the swing high, a range-low stop, the live trend exits;
+  - index: +4,119 point-lots over 115 sessions with the later-close version;
+  - on the 1 ITM option: ₹+76,910, PF 1.24, a 90% range that crosses zero.
+- **Amar then set what structure is for:** "its just a extra confirmation not the desider because structure can
+  break anytime", and "it will give us confidence score for the trend so for now it is only fixed lot size but we can
+  change that based on confidence score". The entry playbook was not built.
+
+**Measured** (`pattern-recorder/replay/out/confidence-score-2026-11-30/`, git-ignored; the trend playbook's trades,
+inputs at entry only):
+
+| input | result on the 1 ITM option |
+|---|---|
+| structure agrees with the trade | ₹+2,138 a trade, PF 2.45 (77 trades from 21 Sep) vs ₹−313, PF 0.86 when mixed / none; the same on 199 trades from July — the one input that works |
+| levels | only one broken was the weakest band; not clear |
+| advance / decline (NIFTY 50 / 500, the last 15-min row) | no help; the NIFTY 500 read the wrong way (36 sessions only) |
+| futures volume, the last 15 min to entry | no help |
+| the pattern recorder's signals / candle shapes in the leg | no help; the any-candle shapes read the wrong way |
+
+**Decided (Amar 2026-11-30 / 12-01):**
+- the score lives in **risk-manager**, for every playbook ("yes in risk manager");
+- it is built on **structure + levels** ("Yes, structure base");
+- breadth, volume and patterns are **parked**, re-measured with more sessions after 2026-12-11 together with the
+  options re-measure;
+- **lots stay fixed at 3**;
+- **build it record-only now** ("build righ away").
+
+**Built and deployed 2026-12-01 08:52–08:54 IST**, before the session's first run (code 03e25ae):
+- risk-manager works out the score per side on every run (−2..+2) and hands it to every playbook in `run`;
+- trend and the sweep carry it on an entry made on that candle;
+- order-manager stores it in `position_master.confidence` (migration
+  [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) and adds one line to the entry message;
+- nothing else changes;
+- checked offline: the whole chain on 11-27 / 11-30 identical apart from the score; == the measurement on 330 trades;
+  no raise on 8,625 ticks;
+- deploy log and rollbacks are in the [risk-manager](../risk-manager/README.md) and
+  [order-manager](../order-manager/README.md) READMEs.
+
+**Open:**
+- how the score sets the lot size: a later decision, on the re-measured numbers;
+- whether a falling score should cut or exit an open trade: not decided;
+- the first live day's check: the one-day runner on 03e25ae.
+
 ### Build order
 
 | Phase | What | State |

@@ -19,6 +19,19 @@ targets and risk-reward.
 | Writes | `algo.playbook_alerts` — the alert register, **only when `REGISTER_ENABLED=on`** — **on since 2026-11-14 22:01 IST** (CodeSha256 `6+z2tBAr…` since 2026-11-22 22:16 IST (P2a: every entered trade also recorded in `algo.position_master` through `order-manager`; `ORDER_MANAGER_FUNCTION=order-manager`; version 11 = `VwA8XnWp…`, the rollback); before it `VwA8XnWp…`, 2026-11-22 15:44 IST (2 of 3 lots booked at T1, the range midpoint); before it `TRtj+AW8…`, 2026-11-21 10:38 IST (session high / low pools removed), and `VGiH4SNG…`, 2026-11-20 22:48 IST (out at 15:15, before the closing auction), and `HVmgAGjN…`, bias removed 2026-11-19 20:49, and `yZ30IM0U…`, one rule set, 2026-11-19 20:37; versions kept: 10 = `TRtj+AW8…` (main c6ab155, published 2026-11-22 before T1 was added), 9 = `VGiH4SNG…` (main edbb47e, published 2026-11-21 before the session pools were removed), 8 = `HVmgAGjN…` (main 5eb3ed1), 7 = `RaMJeVy2…` (Amar's within-levels gate) - versions 1-6 deleted 2026-11-19). Otherwise nothing: its log and its Telegram messages are its output |
 | Secrets | `/algo/neon/connection` |
 
+## Since 2026-12-01: carries the risk manager's confidence score on its entries — DEPLOYED 2026-12-01
+
+**Record only.** The risk manager hands every playbook its trend confidence score in `run` (structure + levels,
+−2..+2; [risk-manager README](../risk-manager/README.md)).
+- An `ENTRY` or `REJECTED` this playbook sends on the candle the score was read on carries its side's score as
+  `confidence`. A late entry, sent on a later tick, carries none.
+- order-manager stores it and adds one line to the message.
+- **Unchanged:** the gate, the trade, the exits, the register and every other message.
+- Whole-chain check on 2026-11-30: the 10:40 short carries −1 (structure none, levels 0/3), and everything else is
+  identical.
+- **Deployed 2026-12-01 08:53:27 IST**, CodeSha256 `qV7wa+AYmnWM2DzLhdqQvVFN1MzYb8JbEb5V5JUEkRA=` (13 modules; only
+  `handler` changed). **Rollback: version 14 = `tdUqsSqM…`.** Committed + pushed: 03e25ae.
+
 ## 2026-11-25: its own Telegram code removed — DEPLOYED 2026-11-25
 
 **Amar 2026-11-25 ("Do both", the cleanup).** Since P2b `order-manager` sends every trade message, so the sweep's own
