@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS algo.position_master (
     exit_reason                 text,
     last_update                 bigint   NOT NULL,   -- candle (START) of the last step applied
     message_sent_at             bigint,              -- wall clock of the last message sent
+    confidence                  jsonb,               -- the risk manager's confidence score at entry (2026-12-01,
+                                                     -- RECORD ONLY): {"score", "structure", "s_structure", "levels",
+                                                     -- "s_levels", "at"}; NULL = none read on the entry candle
     created_at                  bigint   NOT NULL,
     updated_at                  bigint   NOT NULL,
 

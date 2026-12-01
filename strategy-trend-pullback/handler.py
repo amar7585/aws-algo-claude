@@ -121,6 +121,11 @@ def _entry(event, run, bars, detection):
     text = render(result, detection, event["snapshot"], f"{date} {clock(trigger_ts)}")
     sig = record.entry_signal(result, detection, event["instrument"], day, POSITION_PLAYBOOK, text, run["mode"],
                               run.get("why") or run.get("force") or "")
+    # The risk manager's confidence score (2026-12-01, RECORD ONLY): this side's, when it was read on the entry
+    # candle itself. order-manager stores it and shows it in the message; it changes nothing else.
+    conf = run.get("confidence")
+    if conf and int(conf["at"]) == trigger_ts:
+        sig["confidence"] = dict(conf["long" if result["side"] == "LONG" else "short"], at=int(conf["at"]))
     answers = []
     a = _send(sig, answers)
     return {"status": "candidate", "mode": run["mode"], "kind": sig["kind"], "result": a["result"], "sent": a.get("sent"),

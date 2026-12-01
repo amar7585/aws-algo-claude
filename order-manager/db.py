@@ -24,8 +24,9 @@ INSERT_COLUMNS = (
     "exchange_segment", "trading_symbol", "underlying_security_id", "underlying_instrument_type",
     "underlying_exchange_segment", "position_type", "product_type", "entry_ts", "lot_size", "buy_qty", "buy_avg",
     "sell_qty", "sell_avg", "open_avg", "stop_loss", "tsl_stop_loss", "t1_target", "target", "risk_pts", "status",
-    "refused_reason", "realized_profit", "last_update", "created_at", "updated_at",
+    "refused_reason", "realized_profit", "last_update", "confidence", "created_at", "updated_at",
 )
+JSONB_COLUMNS = frozenset(("confidence",))   # the risk manager's confidence score (2026-12-01, record only)
 UPDATABLE = frozenset((
     "buy_qty", "buy_avg", "sell_qty", "sell_avg", "open_avg", "tsl_stop_loss", "status", "realized_profit",
     "t1_booked_ts", "reentry_ts", "closed_ts", "exit_reason", "last_update", "updated_at",
@@ -80,9 +81,10 @@ def insert_position(cursor, fields, table=POSITION_TABLE, constraint=UNIQUE_CONS
     if missing:
         raise RuntimeError(f"insert is missing {missing}")
     cursor.execute(
-        f"INSERT INTO {table} ({', '.join(INSERT_COLUMNS)}) VALUES ({', '.join(['%s'] * len(INSERT_COLUMNS))}) "
+        f"INSERT INTO {table} ({', '.join(INSERT_COLUMNS)}) VALUES "
+        f"({', '.join('%s::jsonb' if c in JSONB_COLUMNS else '%s' for c in INSERT_COLUMNS)}) "
         f"ON CONFLICT ON CONSTRAINT {constraint} DO NOTHING RETURNING position_id",
-        [row[c] for c in INSERT_COLUMNS])
+        [json.dumps(row[c]) if c in JSONB_COLUMNS and row[c] is not None else row[c] for c in INSERT_COLUMNS])
     rows = cursor.fetchall()
     return int(rows[0][0]) if rows else None
 

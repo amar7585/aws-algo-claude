@@ -117,8 +117,10 @@ def _rows(positions, playbook, newest_ts):
             if p["playbook"] == playbook and p["status"] in (OPEN, WATCHING) and int(p["entry_ts"]) <= int(newest_ts)]
 
 
-def build_run(source, a, positions, tick_playbooks, alert_playbooks):
-    """The run block: {"version", "kill_switch", "assessment", "playbooks": {name: {"mode", "force", "why", "positions"}}}."""
+def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=None):
+    """The run block: {"version", "kill_switch", "assessment", "playbooks": {name: {"mode", "force", "why", "positions",
+    "confidence"}}}. `confidence` (confidence.score(), 2026-12-01, RECORD ONLY) is handed to every playbook as it is; a
+    playbook carries its side on an ENTRY made on that candle. It changes no mode."""
     if a["force"]:
         base = {"mode": FORCE_EXIT, "force": a["force"], "why": "; ".join(a["why"]) or a["force"]}
     elif a["why"]:
@@ -138,6 +140,8 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks):
     else:
         for fn in alert_playbooks:
             playbooks[fn] = dict(base, positions=_rows(positions, fn, newest))
+    for fn in playbooks:
+        playbooks[fn]["confidence"] = confidence
     return {"version": RUN_VERSION, "kill_switch": False, "assessment": a, "playbooks": playbooks}
 
 

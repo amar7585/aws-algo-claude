@@ -270,8 +270,14 @@ def _run(conn, ctx, snapshot, instrument, daily, snapshot_ts, session_day, day_s
     status = {(int(r["entry_ts"]), r["position_type"]): r["status"] for r in stored}
     sent_answers = []
 
+    conf = run.get("confidence")
+
     def _send(signals):
         for sg in signals:
+            # The risk manager's confidence score (2026-12-01, RECORD ONLY): this side's, on an ENTRY / REJECTED made on
+            # the candle it was read on. order-manager stores it and shows it; it changes nothing else.
+            if conf and sg["kind"] in ("ENTRY", "REJECTED") and int(conf["at"]) == int(sg["entry_ts"]):
+                sg = dict(sg, confidence=dict(conf["long" if sg["direction"] == "long" else "short"], at=int(conf["at"])))
             if not TELEGRAM_ENABLED and sg.get("message"):
                 logger.info("WOULD SEND (telegram off) %s: %s", sg["kind"], sg["message"].replace(chr(10), " | "))
                 sg = dict(sg, message=None)

@@ -125,6 +125,14 @@ def validate(sig):
         raise ValueError(f"`price` must be positive, got {sig['price']!r}")
     if sig.get("message") is not None and not isinstance(sig["message"], str):
         raise ValueError("`message` must be text or null")
+    conf = sig.get("confidence")
+    if conf is not None:
+        # The risk manager's confidence score (2026-12-01, RECORD ONLY): stored on the opening row, shown in its message.
+        if kind not in OPENING:
+            raise ValueError(f"`confidence` rides on an opening signal only, not {kind}")
+        if not isinstance(conf, dict) or not isinstance(conf.get("score"), int) or isinstance(conf.get("score"), bool) \
+                or not isinstance(conf.get("structure"), str) or not isinstance(conf.get("levels"), str):
+            raise ValueError(f"`confidence` must be an object with an int score, structure and levels, got {conf!r}")
     return sig
 
 
@@ -171,7 +179,7 @@ def _insert(sig, lot_size, now):
         "stop_loss": D(sig.get("stop_loss")), "tsl_stop_loss": None, "t1_target": D(sig.get("t1_target")),
         "target": D(sig.get("target")), "risk_pts": D(sig.get("risk_pts")),
         "refused_reason": None, "realized_profit": decimal.Decimal(0), "last_update": sig["candle_ts"],
-        "created_at": now, "updated_at": now,
+        "confidence": sig.get("confidence"), "created_at": now, "updated_at": now,
     }
 
 

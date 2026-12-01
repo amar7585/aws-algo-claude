@@ -43,6 +43,7 @@ import time
 import boto3
 from neon_access import connect, ist_datetime, ist_midnight_epoch, read_neon_connection_string
 
+import confidence
 import db
 import ordermgr
 import rules
@@ -120,9 +121,11 @@ def decide(event, now, conn, send=None, dhan_factory=make_dhan):
     options = db.read_options(conn, [p["position_id"] for p in positions if p["status"] != rules.REFUSED])
     marks = option_marks(options, dhan_factory)
     a = rules.assess(positions, bars, control, options, marks)
-    run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS)
+    # The trend confidence score (2026-12-01, RECORD ONLY): per side, at the newest candle; changes no mode.
+    conf = confidence.score(bars, event.get("daily"), event.get("snapshot"))
+    run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS, conf)
     payload = dict(event, run=run)
-    summary = {"kill_switch": False, "control_set_at": control["set_at"], "assessment": a,
+    summary = {"kill_switch": False, "control_set_at": control["set_at"], "assessment": a, "confidence": conf,
                "modes": {k: v["mode"] + (f" ({v['force']})" if v.get("force") else "") for k, v in run["playbooks"].items()}}
     return summary, payload, []
 
@@ -147,9 +150,12 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
     else:
         invoke_manager(payload)
         a = summary["assessment"]
-        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s -> %s", stamp,
+        c = summary["confidence"]
+        conf_txt = (f" | confidence long {c['long']['score']:+d} short {c['short']['score']:+d} "
+                    f"(structure {c['long']['structure']}, levels {c['long']['levels']} / {c['short']['levels']})") if c else ""
+        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s%s -> %s", stamp,
                     event.get("source"), summary["modes"], a["open"], a["trades"], a["pnl_point_lots"], a["option_rupees"],
                     f", force {a['force']}" if a["force"] else "", f", why: {'; '.join(a['why'])}" if a["why"] else "",
-                    STRATEGY_MANAGER_FUNCTION)
+                    conf_txt, STRATEGY_MANAGER_FUNCTION)
     summary["elapsed_seconds"] = round(time.monotonic() - started, 2)
     return summary
