@@ -110,7 +110,7 @@ Read in clock order, a weekday looks like this:
 | immediately after | `pattern-detector` | **invoke** | no table (log only since 2026-11-09 16:04) |
 | 09:36–15:31 every 5 min (71 runs) | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
 | as the poller's last step, every tick (v2.1, live since 2026-11-09 16:04) | `pattern-recorder` | **invoke** | `pattern_events`; then hands each alert and (since 2026-11-14) the tick on — to `risk-manager` since 2026-11-23. Its alerts went to Telegram too until 2026-11-23 23:33 |
-| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only) |
+| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only; since 2026-12-02 `max_lots`, the lots the daily-loss room covers) |
 | on each v2.1 alert, once — and on every tick (since 2026-11-14); from `risk-manager` since 2026-11-23 | `strategy-manager` | **invoke** | nothing |
 | then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
@@ -559,6 +559,11 @@ the risk manager works out, for each side, structure (the agreed clear swings on
 (ORH / PDH / call wall broken; the mirror for a short), −2..+2. A playbook that enters on that same candle carries
 its side's score on the ENTRY; `order-manager` stores it in `position_master.confidence` and adds one line to the
 entry message. It changes no mode, lot, limit or exit; sizing by it is a later decision.
+
+**Since 2026-12-02 09:38 IST `run` (v2) also carries `max_lots` — lots by the daily-loss room.** room = the ₹20,000
+limit + the day's option result; `max_lots` = room // ₹2,392 (`risk_control.loss_per_lot_rupees`, NULL = off). A
+playbook's ENTRY / RE-ENTRY takes min(3, `max_lots`) lots and T1 then sells all but the last; 0 = every playbook
+exit-only. The DAILY LOSS EXIT at the limit is unchanged.
 
 **The manager runs only on a v2.1 alert** (since 2026-11-09 16:04). On each
 5-minute poller tick, `pattern-recorder` re-derives the session's pattern events.

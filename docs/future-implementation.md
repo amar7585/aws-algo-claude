@@ -250,7 +250,9 @@ The P5 plan (Dhan orders) started on 2026-11-28 and stopped at the static-IP que
 - **risk-manager:** 76 decisions == the replay (75 exact, 1 alert / tick order). One Dhan quote was rate-limited (14:52:02) and the retry worked. The day's lowest option figure was ₹−470, far from ₹20,000.
 - **The option fill is Dhan's price when order-manager runs**, about 2 minutes after the candle close the index record uses, so the option result does not follow the index point for point: the sweep lost 11.2 index points (−₹2,184 on the index) but ₹−470 on the PE.
 
-**Not yet exercised:** T1 (either playbook), the kill switch, the DAILY LOSS EXIT.
+**Not yet exercised:** T1 (either playbook), the kill switch.
+
+**The DAILY LOSS EXIT, first live Tue 2026-12-01 (weekly expiry), validated ALL PASS:** five trend shorts below the 15-min low; the 14:20 tick read ₹−19,730, the 14:25 tick (run 14:32) ₹−24,098 → both open shorts closed at 25921.60 and no entry for the rest of the day. **The day ended ₹−23,794**: the limit is checked once per 5-min tick, and the 14:15 short had been taken with ₹7,148 of room left. On expiry day the paper bought the NEXT expiry, which the poller does not store — the 10 fills and 32 rupee figures were checked against Dhan's 1-min candles instead (all consistent). 12-01 is kept as the negative-scenario day for validating changes (`validation-2026-11-30/neg_1201/`).
 
 ### The trend confidence score (record only, deployed 2026-12-01)
 
@@ -299,6 +301,25 @@ inputs at entry only):
 - how the score sets the lot size: a later decision, on the re-measured numbers;
 - whether a falling score should cut or exit an open trade: not decided;
 - the first live day's check: the one-day runner on 03e25ae.
+
+### Lots by the daily-loss room (deployed 2026-12-02)
+
+**Why:** 12-01 above. Amar 2026-12-02: "1" (block an entry the room cannot cover) → "we can adjust the lots as well right if it is going to fill" → **"Cut lots"** → "Cut lots, as built" → "deploy now".
+
+**The rule** ([risk-manager README](../risk-manager/README.md)): room = ₹20,000 + the day's option result; a new entry or re-entry takes room // ₹2,392 lots, at most the playbook's 3; 0 = exit only; T1 then sells all but the last lot. ₹2,392 = ₹7,175 / 3, the p95 one-trade loss of 98 losing trades (91 simulated sessions, the 1 ITM option). It lives in `risk_control.loss_per_lot_rupees` (NULL = off). The DAILY LOSS EXIT at the limit is unchanged.
+
+**Measured** (`pattern-recorder/replay/out/loss-room-2026-12-02/`, git-ignored; 93 days = 91 simulated + live 11-30 / 12-01), all in option rupees with the ₹20,000 limit:
+
+| rule | total | trades changed | worst day | days past −₹20,000 |
+|---|---|---|---|---|
+| as before | +191,185 | – | −23,794 | 2 |
+| **cut lots (deployed)** | **+195,448 (+4,263)** | 3, all losers | −22,070 | 1 |
+| cut lots + reserve for open lots | +180,152 (−11,034) | 19 | −19,811 | 0 |
+| refuse the entry (one-trade loss p95) | +4,392 on 91 sessions | 4 | | 0 of 91 |
+
+Rejected on the way: the trade's nominal risk as its budget (the trend's stop line can be 270 points away — no trade has lost near that; −₹5.5k to −₹47k). The reserve variant stops every overshoot but cuts days that start down and recover (11-18 −₹13,930). **Not covered by design:** further loss on trades already open (12-01 still ends ≈ ₹−22,070).
+
+**Deployed 2026-12-02 09:38:53–09:38:57 IST, during the session** (no position open; the risk manager not yet called that day): risk-manager `zQs9B+QN…`, strategy-manager `8EFZ9y+5…`, sweep `LEjjCOfb…`, trend `TNPmQWKJ…` (run v2; rollback versions 3 / 2 / 15 / 6 together), the migration, and the control row at 09:39:24 (4 / 8 / NULL / 20000 / 2392). order-manager unchanged. The runner gained section L (entry lots == the risk manager's max lots).
 
 ### Build order
 
