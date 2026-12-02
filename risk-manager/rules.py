@@ -99,10 +99,21 @@ def assess(positions, bars, control, options=(), marks=None):
         why.append(f"max trades per day {len(trades)}/{int(mt)}")
     if loss_hit:
         why.append(f"daily loss limit ₹{limit:,.0f} hit (option ₹{rupees:+,.0f})")
+    # LOTS BY THE DAILY-LOSS ROOM (Amar 2026-12-02: "Cut lots"). room = the limit + the day's option result; a new entry
+    # or re-entry may take room // loss_per_lot_rupees lots (the playbook takes at most its own 3). 0 = no entry.
+    # Off (None) when either value is NULL. The DAILY LOSS EXIT above is unchanged.
+    per_lot = control.get("loss_per_lot_rupees")
+    per_lot = None if per_lot is None else float(per_lot)
+    room = max_lots = None
+    if limit is not None and per_lot is not None:
+        room = limit + rupees
+        max_lots = max(0, int(room // per_lot))
+        if max_lots == 0 and not loss_hit:
+            why.append(f"daily loss room ₹{room:,.0f} < one lot ₹{per_lot:,.0f}")
     force = TIME_EXIT if time_exit else (DAILY_LOSS_EXIT if loss_hit else None)
     return {"newest_ts": int(newest["ts"]), "close": close, "open": len(open_), "live": len(live), "trades": len(trades),
             "pnl_point_lots": round(pnl, 2), "option_rupees": round(rupees, 2), "loss_hit": loss_hit, "force": force,
-            "why": why}
+            "why": why, "room": None if room is None else round(room, 2), "max_lots": max_lots}
 
 
 def _rows(positions, playbook, newest_ts):
@@ -142,6 +153,7 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
             playbooks[fn] = dict(base, positions=_rows(positions, fn, newest))
     for fn in playbooks:
         playbooks[fn]["confidence"] = confidence
+        playbooks[fn]["max_lots"] = a["max_lots"]       # run v2 (2026-12-02): None = the lots-by-room rule is off
     return {"version": RUN_VERSION, "kill_switch": False, "assessment": a, "playbooks": playbooks}
 
 

@@ -33,11 +33,17 @@ def _ist_minute(ts):
     return ((int(ts) + 19800) % 86400) // 60
 
 
-def steps(bars, entry_ts, side, entry, line, R, t1=None):
+def t1_lots(lots):
+    """Lots sold at T1: all but the last (Amar 2026-12-02, "Cut lots": 3 -> 2 as before, 2 -> 1, 1 -> none)."""
+    return max(0, int(lots) - 1)
+
+
+def steps(bars, entry_ts, side, entry, line, R, t1=None, lots=LOTS):
     """
     [{kind, candle_ts, price, lots?, stop?, first?}] after the entry candle, through the newest bar in `bars`
     (today's closed candles, oldest first). `side` LONG / SHORT; `line` the stop line; `R` the risk; `t1` = T1
-    (entry + 2R if None). Ends at the exit, or open at the newest candle.
+    (entry + 2R if None); `lots` the position's lots (fewer than 3 when the daily-loss room cut them, 2026-12-02).
+    Ends at the exit, or open at the newest candle.
     """
     up = side == "LONG"
     sg = 1 if up else -1
@@ -47,7 +53,7 @@ def steps(bars, entry_ts, side, entry, line, R, t1=None):
     if i is None:
         raise RuntimeError(f"the entry candle {entry_ts} is not in today's candles")
     out = []
-    lots, prot, P, hit = LOTS, False, None, False
+    lots, prot, P, hit = int(lots), False, None, False
     for j in range(i + 1, len(bars)):
         b = bars[j]
         if prot:
@@ -61,8 +67,10 @@ def steps(bars, entry_ts, side, entry, line, R, t1=None):
             return out
         if not hit and ((b["high"] >= T1) if up else (b["low"] <= T1)):
             hit = True
-            out.append({"kind": "T1", "candle_ts": int(b["ts"]), "price": round(T1, 2), "lots": T1_LOTS})
-            lots -= T1_LOTS
+            n = t1_lots(lots)       # T1_LOTS (2) for the usual 3 lots; a 1-lot position sells nothing at T1
+            if n:
+                out.append({"kind": "T1", "candle_ts": int(b["ts"]), "price": round(T1, 2), "lots": n})
+                lots -= n
         reached = not prot and fav(b["high"] if up else b["low"]) >= R - 1e-9
         if _ist_minute(b["ts"]) >= 15 * 60 + 10:
             return out      # the time exit is the risk manager's (at this candle's close)

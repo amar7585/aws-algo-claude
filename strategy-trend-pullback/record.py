@@ -35,7 +35,30 @@ def _stamp(ts):
     return d.strftime("%Y-%m-%d %H:%M")
 
 
-def entry_signal(candidate, detection, instrument, session_start, playbook, text, mode, why):
+def entry_lots(run):
+    """The lots of a new ENTRY (Amar 2026-12-02, "Cut lots"): this playbook's 3, cut to the risk manager's `max_lots`
+    (the lots the daily-loss room covers; None = the rule is off). Outside entry_exit nothing is entered and the
+    REJECTED record keeps the usual 3. entry_exit with 0 lots allowed breaks the risk manager's contract - RAISES."""
+    if "max_lots" not in run:
+        raise RuntimeError("the risk manager's run carries no `max_lots` (run v2) - this code needs it")
+    m = run["max_lots"]
+    if run["mode"] != "entry_exit" or m is None:
+        return exits.LOTS
+    if not isinstance(m, int) or isinstance(m, bool) or m < 1:
+        raise RuntimeError(f"entry_exit with max_lots {m!r} - the risk manager hands out exit_only when no lot fits")
+    return min(exits.LOTS, m)
+
+
+def opening_lots(row):
+    """A stored position's lots as entered (units of its opening side / lot size) - fewer than 3 if they were cut."""
+    units = float(row["buy_qty"] if row["position_type"] == "LONG" else row["sell_qty"])
+    lots = units / float(row["lot_size"])
+    if lots < 1 or abs(lots - round(lots)) > 1e-9:
+        raise RuntimeError(f"position {row.get('position_id')}: {units} opening units is not a whole number of lots")
+    return int(round(lots))
+
+
+def entry_signal(candidate, detection, instrument, session_start, playbook, text, mode, why, lots=exits.LOTS):
     c = candidate
     up = c["side"] == "LONG"
     sg = 1 if up else -1
@@ -45,7 +68,7 @@ def entry_signal(candidate, detection, instrument, session_start, playbook, text
            "signal_key": f"{detection['trigger_ts']}|{detection['family']}|{detection.get('subtype') or 'none'}|{detection['direction']}",
            "instrument": {k: str(instrument[k]) for k in ("security_id", "instrument_type", "exchange_segment", "trading_symbol")},
            "session_start": int(session_start), "entry_ts": int(c["trigger_ts"]), "candle_ts": int(c["trigger_ts"]),
-           "direction": "long" if up else "short", "price": round(float(c["entry"]), 2), "lots": exits.LOTS,
+           "direction": "long" if up else "short", "price": round(float(c["entry"]), 2), "lots": int(lots),
            "stop_loss": round(float(c["off_line"]), 2), "t1_target": round(t1, 2), "risk_pts": round(R, 2), "message": text}
     if mode != "entry_exit":
         sig.update(kind="REJECTED", refused_reason=why or mode, message=f"TREND PULLBACK REJECTED - {why or mode}\n{text}")
@@ -60,7 +83,8 @@ def _texts(row, s, side):
     st = _stamp(s["candle_ts"] + 300)
     k = s["kind"]
     if k == "T1":
-        return (f"TREND T1 {word} - {st}\nT1 {s['price']:.2f} (entry + 2R) traded - 2 of 3 lots sold (entry {e:.2f})\n"
+        return (f"TREND T1 {word} - {st}\nT1 {s['price']:.2f} (entry + 2R) traded - {s['lots']} of {opening_lots(row)} "
+                f"lots sold (entry {e:.2f})\n"
                 f"the last lot: stop to entry at +1R, then trails on the previous 5-min candle\nfrom: trend playbook")
     if k == "STOP MOVE":
         if not s.get("first"):
@@ -113,7 +137,8 @@ def pending(row, bars, newest_ts, closing=False):
     if row["status"] != "OPEN":
         return []
     path = exits.steps(bars, int(row["entry_ts"]), row["position_type"], float(row["open_avg"]), float(row["stop_loss"]),
-                       float(row["risk_pts"]), float(row["t1_target"]) if row.get("t1_target") is not None else None)
+                       float(row["risk_pts"]), float(row["t1_target"]) if row.get("t1_target") is not None else None,
+                       lots=opening_lots(row))
     last = int(row["last_update"])
     out = []
     for s in path:

@@ -44,7 +44,11 @@ CREATE TABLE IF NOT EXISTS algo.risk_control (
     -- cash (received - paid - estimated charges) + every open option marked at its live price. It REPLACES
     -- daily_loss_limit: risk-manager reads only this column; new rows carry NULL in the old one.
     -- migrations/2026-11-28-option-paper.sql.
-    daily_loss_limit_rupees numeric CHECK (daily_loss_limit_rupees > 0)
+    daily_loss_limit_rupees numeric CHECK (daily_loss_limit_rupees > 0),
+    -- LOTS BY THE DAILY-LOSS ROOM (Amar 2026-12-02: "Cut lots"): room = daily_loss_limit_rupees + the day's option
+    -- result; a new entry / re-entry takes room // this many lots (at most the playbook's 3), 0 = exit only.
+    -- NULL = off. migrations/2026-12-02-loss-per-lot.sql.
+    loss_per_lot_rupees numeric CHECK (loss_per_lot_rupees > 0)
 );
 
 COMMIT;

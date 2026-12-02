@@ -16,6 +16,10 @@ no deploy. First read live: Wed 2026-11-25. Plan: `p3-limits-plan-2026-11-23.md`
 **Since 2026-12-01 08:53 IST it also works out the trend confidence score, RECORD ONLY** (section below): code
 `xPSb//xD…`, rollback version 2 = `hcXjKr4u…`.
 
+**Lots by the daily-loss room — DEPLOYED 2026-12-02 09:38:53 IST** (Amar: "Cut lots", "Cut lots, as built", "deploy now";
+section below): a new entry takes only the lots the room left under the ₹20,000 limit covers; run block v2. Code
+`zQs9B+QN…`, rollback version 3 = `xPSb//xD…` (all four functions back together).
+
 ```
 pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Event, + run)--> strategy-manager --> playbooks
 ```
@@ -48,10 +52,51 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
     8/8`): a would-be entry is still sent, headed REJECTED, and stored REFUSED; a sweep re-entry ends the watch.
   - **A loss breach** = `force_exit("DAILY LOSS EXIT")`, and the day stays off (while realised <= -limit, or once any
     position carries that exit reason). From the 15:10 candle the time exit wins.
+  - **Lots by the daily-loss room** (2026-12-02, section below): `max_lots` = (limit + the day's option result) //
+    `loss_per_lot_rupees`; 0 = `exit_only` (`why: daily loss room ₹270 < one lot ₹2,392`).
 - **Run block:** tick playbooks (sweep) get a mode on every tick; alert playbooks (trend) on their alert, and on a
   tick only while they hold a position **entered on or before the tick's newest candle**, never `entry_exit`.
-  Since 2026-12-01 every playbook's block also carries `confidence` (below). The run version stays 1, because the
-  key is optional and nothing that read the block before reads it.
+  Since 2026-12-01 every playbook's block also carries `confidence` (below); that key is optional. **Run v2
+  (2026-12-02):** every block also carries `max_lots` (None = the rule is off), which the playbooks require - so
+  `RUN_VERSION` is 2 here and in strategy-manager, and the four deploy together.
+
+## Lots by the daily-loss room — DEPLOYED 2026-12-02 09:38 IST
+
+**Why (Amar 2026-12-02):** on 12-01 the day ended at ₹-23,794 against the ₹20,000 limit: the limit is checked once per
+5-min tick, and the 14:15 short was taken with ₹7,148 of room left, doubling the open units just before the option fell.
+Asked for a way to stop that: "1" (block an entry the room cannot cover) -> "we can adjust the lots as well right if it
+is going to fill" -> **"Cut lots"** -> "yes like this only" -> "Cut lots, as built" (over a reserve-for-open-lots
+variant, measured -₹11,034).
+
+**The rule** ([rules.py](rules.py) `assess`):
+- room = `daily_loss_limit_rupees` + the day's option result (the figure the daily-loss check already computes);
+- `max_lots` = room // `risk_control.loss_per_lot_rupees` (new column; **NULL = off**); each playbook takes at most its
+  own 3, and T1 then sells all but the last lot (3 -> 2 as before, 2 -> 1, 1 lot -> no T1 sale);
+- 0 lots -> every playbook `exit_only` (a would-be entry goes REJECTED, a sweep re-entry ends the watch);
+- the DAILY LOSS EXIT at the limit is unchanged; the room budgets only the NEW trade, not further loss on open ones.
+- The log line adds `, room +7,148 rupees max 2 lots` (only while the rule is on).
+
+**The figure:** ₹2,392 a lot = ₹7,175 / 3, where ₹7,175 is the p95 one-trade loss of the 98 losing trades in 91
+simulated sessions (07-01..11-27, 1 ITM option). So 3 lots need ₹7,176 of room, 2 lots ₹4,784, 1 lot ₹2,392. It lives in
+the control table, so it changes with an INSERT, no deploy.
+
+**Measured** (`pattern-recorder/replay/out/loss-room-2026-12-02/`, git-ignored; `all_trades_3way_report.md`): 93 days
+(91 simulated + live 11-30 / 12-01): 3 trades cut, all losers, **+₹4,263**; days past -₹20,000 2 -> 1; worst day 12-01
+-₹23,794 -> -₹22,070 (the 13:45 short already open kept losing - not covered by design). Rejected first: the trade's
+nominal risk as its budget (wrong measure - the trend's stop line can be 270 pts away, -₹47k); refuse-only (+₹4,392).
+
+**Tested 2026-12-02:** `test_lots.py` 51/51 (room edges 7,176 / 7,175 / 4,784 / 2,392 / 2,391, T1 at 3/2/1 lots, texts,
+run v2, order-manager with 2- and 1-lot positions); whole-chain replay old vs new on 11-25/26/27 (option-priced),
+11-30 and 12-01 (`replay_report.md`): identical on 4 days; on 12-01 only the 14:15 short changes, 3 -> 2 lots.
+
+**Deployed 2026-12-02 09:38:53-09:38:57 IST, during the session** (Amar "deploy now"; no position open, the risk
+manager not yet called that day), with the migration and the control row (`set_at` 1796184564, 09:39:24 IST:
+4 / 8 / NULL / 20000 / **2392**, 'lots by room deploy').
+- Code `zQs9B+QN93AjgM1fra+o+j18nO7vftb/SbmdSHqU3E4=`; with it strategy-manager `8EFZ9y+5…`, the sweep `LEjjCOfb…`, trend
+  `TNPmQWKJ…` (run v2 - the four go back together). order-manager unchanged.
+- **Rollback:** a row with `loss_per_lot_rupees` NULL switches the rule off with no code change; code = versions
+  risk-manager 3, strategy-manager 2, trend 6, sweep 15 (published 2026-12-02 09:38, the code live before).
+- Migration [2026-12-02-loss-per-lot.sql](../migrations/2026-12-02-loss-per-lot.sql) applied 09:38.
 
 ## The trend confidence score — RECORD ONLY, since 2026-12-01 ([confidence.py](confidence.py), pure)
 
@@ -119,28 +164,30 @@ collide on the primary key and fail.
 
 ```sql
 -- the row in force (read it first)
-SELECT set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, set_by, reason
+SELECT set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, loss_per_lot_rupees, set_by, reason
 FROM algo.risk_control WHERE set_at <= extract(epoch FROM now())::bigint ORDER BY set_at DESC LIMIT 1;
 
 -- kill switch ON (this session; the next one if set outside session hours) - keeps the limits in force
-INSERT INTO algo.risk_control (set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, set_by, reason)
-SELECT extract(epoch FROM now())::bigint, true, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, 'amar', 'kill switch'
+INSERT INTO algo.risk_control (set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, loss_per_lot_rupees, set_by, reason)
+SELECT extract(epoch FROM now())::bigint, true, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, loss_per_lot_rupees, 'amar', 'kill switch'
 FROM algo.risk_control WHERE set_at <= extract(epoch FROM now())::bigint ORDER BY set_at DESC LIMIT 1;
 
 -- kill switch OFF again the same day - keeps the limits in force
-INSERT INTO algo.risk_control (set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, set_by, reason)
-SELECT extract(epoch FROM now())::bigint, false, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, 'amar', 'kill switch off'
+INSERT INTO algo.risk_control (set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, loss_per_lot_rupees, set_by, reason)
+SELECT extract(epoch FROM now())::bigint, false, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, loss_per_lot_rupees, 'amar', 'kill switch off'
 FROM algo.risk_control WHERE set_at <= extract(epoch FROM now())::bigint ORDER BY set_at DESC LIMIT 1;
 
 -- change the limits: write them all (NULL = that limit off). Kill switch false - true instead if it is on this session.
 -- daily_loss_limit (point-lots) stays NULL from the option-paper build on: the rupee column is the one read.
-INSERT INTO algo.risk_control (set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, set_by, reason)
-VALUES (extract(epoch FROM now())::bigint, false, 4, 8, NULL, 20000, 'amar', '<why>');
+INSERT INTO algo.risk_control (set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, loss_per_lot_rupees, set_by, reason)
+VALUES (extract(epoch FROM now())::bigint, false, 4, 8, NULL, 20000, 2392, 'amar', '<why>');
 ```
 
 **Since the option-paper deploy (2026-11-28 18:08 IST), the copies must carry `daily_loss_limit_rupees` too** — a
 kill row that left it out would write NULL there and switch the ₹20,000 limit off without a sound, exactly the trap
-above. The statements here copy it.
+above. The statements here copy it. **From the lots-by-room deploy (migration 2026-12-02-loss-per-lot.sql) they
+copy `loss_per_lot_rupees` too, for the same reason** - and before that migration runs, these statements fail
+(the column does not exist yet): use the earlier form without it.
 
 - **The kill switch needs no "off" row the next day:** it resets each morning by itself.
 - **Rolling back P3 (limits off):** the last statement with `NULL, NULL, NULL`, `set_by` 'P3 rollback'. It applies

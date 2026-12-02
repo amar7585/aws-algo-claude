@@ -79,7 +79,8 @@ strategy-manager --(Event: context v4, one dispatch per playbook)--> the playboo
                       "strategy-trend-pullback":        {"mode": "exit_only",  "force": null, "why": "exit mode", "positions": [...]}}}
 ```
 
-- **No `run`, no playbook.** A payload without `run` v1 raises — nothing may run without the risk manager's
+- **No `run`, no playbook.** A payload without `run` v1 raises (**v2 from the lots-by-room deploy, 2026-12-02**: each playbook's block adds
+  `max_lots`, passed through unchanged; `RUN_VERSION` = 2 here and in risk-manager, deployed together 2026-12-02 09:38:54 IST - code `8EFZ9y+5…`, rollback version 2 = `jqV8KvNo…`) — nothing may run without the risk manager's
   decision. With the kill switch on, risk-manager does not invoke this function at all.
 - **A playbook the risk manager left out is not invoked**, whatever the routing says.
 - **On a tick, an alert playbook is invoked when `run` lists it** — the trend playbook, while it holds an open

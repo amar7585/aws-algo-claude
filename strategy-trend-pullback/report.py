@@ -21,7 +21,7 @@ def _p(x):
     return "-" if x is None else f"{x:.2f}"
 
 
-def render(candidate, detection, snapshot, stamp):
+def render(candidate, detection, snapshot, stamp, lots=3):
     c, d = candidate, detection
     up = c["side"] == "LONG"
     word = "below" if up else "above"
@@ -41,9 +41,12 @@ def render(candidate, detection, snapshot, stamp):
     # +1R, then the trail on the previous candle - replacing the session-extreme T1 and break-even.
     sg = 1 if up else -1
     t1 = c["entry"] + sg * 2.0 * c["risk"]
-    lines.append(f"T1     {_p(t1)} (entry + 2R) -> sell 2 of 3 lots")
-    lines.append(f"       the last lot: stop to entry at +1R ({_p(c['entry'] + sg * c['risk'])}), then trails on the "
-                 f"previous 5-min candle's {'low' if up else 'high'}; out at the {FINAL_CLOSE_LABEL} close")
+    # Lots cut by the daily-loss room (Amar 2026-12-02, "Cut lots"): T1 sells all but the last lot; 1 lot sells none.
+    if lots < 3:
+        lines.append(f"Lots   {lots} of 3 - cut by the daily-loss room (the risk manager)")
+    lines.append(f"T1     {_p(t1)} (entry + 2R) -> " + (f"sell {lots - 1} of {lots} lots" if lots > 1 else "no sale (1 lot)"))
+    lines.append(f"       {'the last lot' if lots > 1 else 'the lot'}: stop to entry at +1R ({_p(c['entry'] + sg * c['risk'])}), "
+                 f"then trails on the previous 5-min candle's {'low' if up else 'high'}; out at the {FINAL_CLOSE_LABEL} close")
     vz = d.get("vol_z")
     rv = d.get("rvol_tod")
     lines.append(f"v2: vol z {'-' if vz is None else f'{float(vz):.2f}'}, rvol {'-' if rv is None else f'{float(rv):.2f}'}x"

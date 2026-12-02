@@ -162,6 +162,8 @@ def read_context(event):
         raise RuntimeError(f"context carries no valid `run` from the risk manager: {run!r}")
     if run["mode"] == "force_exit" and run.get("force") not in ("TIME EXIT", "DAILY LOSS EXIT"):
         raise RuntimeError(f"force_exit without a known reason: {run.get('force')!r}")
+    if "max_lots" not in run:      # run v2 (2026-12-02): the lots the daily-loss room covers, None = off
+        raise RuntimeError("the risk manager's run carries no `max_lots` (run v2) - this code needs it")
     if not ORDER_MANAGER_FUNCTION:
         raise RuntimeError("ORDER_MANAGER_FUNCTION is unset - from context v4 every message and step goes through "
                            "order-manager, so this playbook cannot run without it")
@@ -266,7 +268,7 @@ def _run(conn, ctx, snapshot, instrument, daily, snapshot_ts, session_day, day_s
     why = run.get("why") or run.get("force") or ""
     derived = record_lib.signals(bars, result, ctx["instrument"], day_start, POSITION_PLAYBOOK)
     stored = read_positions(conn, ctx["instrument"], POSITION_PLAYBOOK, day_start)
-    todo = record_lib.pending(derived, stored, int(bars[-1]["ts"]), run["mode"], why)
+    todo = record_lib.pending(derived, stored, int(bars[-1]["ts"]), run["mode"], why, max_lots=run["max_lots"])
     status = {(int(r["entry_ts"]), r["position_type"]): r["status"] for r in stored}
     sent_answers = []
 

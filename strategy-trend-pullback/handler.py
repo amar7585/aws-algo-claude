@@ -69,6 +69,8 @@ def read_event(event):
         raise RuntimeError(f"context carries no valid `run` from the risk manager: {run!r}")
     if run["mode"] == "force_exit" and run.get("force") not in ("TIME EXIT", "DAILY LOSS EXIT"):
         raise RuntimeError(f"force_exit without a known reason: {run.get('force')!r}")
+    if "max_lots" not in run:      # run v2 (2026-12-02): the lots the daily-loss room covers, None = off
+        raise RuntimeError("the risk manager's run carries no `max_lots` (run v2) - this code needs it")
     for field in ("snapshot", "instrument"):
         if not isinstance(event.get(field), dict):
             raise RuntimeError(f"context carries no `{field}` object - keys present: {sorted(event)}")
@@ -118,9 +120,10 @@ def _entry(event, run, bars, detection):
         return {"status": "stand_down", "alert": label, "reasons": result["reasons"], "mode": run["mode"]}
     day = _session_start(trigger_ts)
     date = datetime.datetime.fromtimestamp(day + 19800, datetime.timezone.utc).date().isoformat()
-    text = render(result, detection, event["snapshot"], f"{date} {clock(trigger_ts)}")
+    lots = record.entry_lots(run)     # 3, or fewer when the daily-loss room is short (2026-12-02)
+    text = render(result, detection, event["snapshot"], f"{date} {clock(trigger_ts)}", lots=lots)
     sig = record.entry_signal(result, detection, event["instrument"], day, POSITION_PLAYBOOK, text, run["mode"],
-                              run.get("why") or run.get("force") or "")
+                              run.get("why") or run.get("force") or "", lots=lots)
     # The risk manager's confidence score (2026-12-01, RECORD ONLY): this side's, when it was read on the entry
     # candle itself. order-manager stores it and shows it in the message; it changes nothing else.
     conf = run.get("confidence")

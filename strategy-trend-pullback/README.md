@@ -21,6 +21,21 @@ on no-trend days (Amar, 2026-11-09).
 | Writes | **nothing** — its log; since P2b `order-manager` records its steps and sends its message |
 | Secrets | **none** since 2026-11-25 (`/algo/telegram/brief` until then; unused since P2b) |
 
+## Lots cut by the daily-loss room — DEPLOYED 2026-12-02 09:38:57 IST
+
+Code `TNPmQWKJpxx5HQXe+5Fsz49AZkOLhVn2RKI0PtcjM2U=` (7 modules), rollback version 6 = `+I59NxaM…` - together with
+risk-manager / strategy-manager / the sweep (run v2).
+
+Amar 2026-12-02 ("Cut lots, as built"; [risk-manager README](../risk-manager/README.md)). The risk manager's run (v2)
+carries `max_lots`, the lots the room left under the ₹20,000 daily-loss limit covers (₹2,392 a lot; None = off).
+- An ENTRY takes min(3, `max_lots`) lots ([record.py](record.py) `entry_lots`); `max_lots` missing RAISES. A REJECTED
+  keeps 3 (nothing is entered).
+- T1 sells all but the last lot ([exits.py](exits.py) `t1_lots`): 3 -> 2 (as before), 2 -> 1, 1 lot -> no T1 sale.
+  The position's lots come from its stored row (opening units / lot size), so a later tick never re-sizes it.
+- The entry message adds `Lots   2 of 3 - cut by the daily-loss room (the risk manager)` and says `sell 1 of 2 lots`
+  (1 lot: `no sale (1 lot)`); the T1 message says `N of M lots sold`. With 3 lots every text is as before.
+- Unchanged: the setup, gate, entry price, stop, R, T1 price and the exits.
+
 ## Since 2026-12-01: carries the risk manager's confidence score on its entry — DEPLOYED 2026-12-01
 
 **Record only.** The risk manager hands every playbook its trend confidence score in `run` (structure + levels,

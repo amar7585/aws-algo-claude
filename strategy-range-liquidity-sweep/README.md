@@ -19,6 +19,19 @@ targets and risk-reward.
 | Writes | `algo.playbook_alerts` — the alert register, **only when `REGISTER_ENABLED=on`** — **on since 2026-11-14 22:01 IST** (CodeSha256 `6+z2tBAr…` since 2026-11-22 22:16 IST (P2a: every entered trade also recorded in `algo.position_master` through `order-manager`; `ORDER_MANAGER_FUNCTION=order-manager`; version 11 = `VwA8XnWp…`, the rollback); before it `VwA8XnWp…`, 2026-11-22 15:44 IST (2 of 3 lots booked at T1, the range midpoint); before it `TRtj+AW8…`, 2026-11-21 10:38 IST (session high / low pools removed), and `VGiH4SNG…`, 2026-11-20 22:48 IST (out at 15:15, before the closing auction), and `HVmgAGjN…`, bias removed 2026-11-19 20:49, and `yZ30IM0U…`, one rule set, 2026-11-19 20:37; versions kept: 10 = `TRtj+AW8…` (main c6ab155, published 2026-11-22 before T1 was added), 9 = `VGiH4SNG…` (main edbb47e, published 2026-11-21 before the session pools were removed), 8 = `HVmgAGjN…` (main 5eb3ed1), 7 = `RaMJeVy2…` (Amar's within-levels gate) - versions 1-6 deleted 2026-11-19). Otherwise nothing: its log and its Telegram messages are its output |
 | Secrets | `/algo/neon/connection` |
 
+## Lots cut by the daily-loss room — DEPLOYED 2026-12-02 09:38:55 IST
+
+Code `LEjjCOfb0a3vKdUvCkSM5aHs9eDf7ul797Fw9Qkb/7M=` (13 modules), rollback version 15 = `qV7wa+AY…` - together with
+risk-manager / strategy-manager / trend (run v2).
+
+Amar 2026-12-02 ("Cut lots, as built"; [risk-manager README](../risk-manager/README.md)). The risk manager's run (v2)
+carries `max_lots`, the lots the room left under the ₹20,000 daily-loss limit covers (₹2,392 a lot; None = off).
+- An ENTRY and a RE-ENTRY take min(3, `max_lots`) lots at that tick ([record.py](record.py) `opening_lots`); the
+  message adds `lots 2 of 3 - cut by the daily-loss room (the risk manager)`. `max_lots` missing RAISES.
+- T1 books all but the last lot OPEN: 3 -> 2 (as before), 2 -> 1, 1 lot -> no T1 signal at all. The open lots come
+  from the stored row (it now also reads `lot_size`, `buy_qty`, `sell_qty`); the T1 text says `book N of M lots`.
+- With 3 lots everything is as before; the derivation, the register and the gate are unchanged.
+
 ## Since 2026-12-01: carries the risk manager's confidence score on its entries — DEPLOYED 2026-12-01
 
 **Record only.** The risk manager hands every playbook its trend confidence score in `run` (structure + levels,

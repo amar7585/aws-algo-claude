@@ -309,8 +309,9 @@ def read_positions(conn, instrument, playbook, session_start):
     """
     from config import POSITION_TABLE
     cursor = conn.cursor()
+    # lot_size / buy_qty / sell_qty (2026-12-02, "Cut lots"): the lots still open, so T1 books all but the last one.
     cols = ("position_id", "entry_ts", "position_type", "status", "last_update", "t1_booked_ts", "reentry_ts",
-            "closed_ts", "exit_reason")
+            "closed_ts", "exit_reason", "lot_size", "buy_qty", "sell_qty")
     cursor.execute(
         f"SELECT {', '.join(cols)} FROM {POSITION_TABLE} "
         f"WHERE security_id = %s AND instrument_type = %s AND playbook = %s AND session_start = %s",

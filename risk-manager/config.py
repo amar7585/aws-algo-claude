@@ -8,7 +8,9 @@ block this function adds; RUN_VERSION names its shape and every reader asserts i
 import datetime
 import os
 
-RUN_VERSION = 1
+# v2 (2026-12-02, Amar "Cut lots"): every playbook's block carries `max_lots` - the lots the daily-loss room covers
+# (None = the rule is off). strategy-manager asserts the version; the playbooks read the key.
+RUN_VERSION = 2
 ORDER_MANAGER_CONTRACT_VERSION = 1
 
 CONTROL_TABLE = "algo.risk_control"

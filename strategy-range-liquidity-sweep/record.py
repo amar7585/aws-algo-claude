@@ -121,13 +121,63 @@ def _late(s, newest_ts):
     return s
 
 
-def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why=""):
+CUT_NOTE = "lots {n} of {of} - cut by the daily-loss room (the risk manager)"
+
+
+def opening_lots(max_lots):
+    """The lots of a new ENTRY / RE-ENTRY (Amar 2026-12-02, "Cut lots"): LOTS, cut to the risk manager's `max_lots`
+    (None = the rule is off). Called only in entry_exit, where the risk manager never hands out 0 - RAISES if it does."""
+    if max_lots is None:
+        return LOTS
+    if not isinstance(max_lots, int) or isinstance(max_lots, bool) or max_lots < 1:
+        raise RuntimeError(f"entry_exit with max_lots {max_lots!r} - the risk manager hands out exit_only when no lot fits")
+    return min(LOTS, max_lots)
+
+
+def _open_lots(row):
+    """Lots still open on a stored position (0 unless OPEN)."""
+    if row["status"] != "OPEN":
+        return 0
+    bal = float(row["buy_qty"]) - float(row["sell_qty"])
+    lots = abs(bal) / float(row["lot_size"])
+    if abs(lots - round(lots)) > 1e-9:
+        raise RuntimeError(f"position {row.get('position_id')}: balance {bal} is not a whole number of lots")
+    return int(round(lots))
+
+
+def _sized(s, open_lots, max_lots):
+    """One step with its lots decided (2026-12-02): an ENTRY / RE-ENTRY takes opening_lots(max_lots); T1 books all but
+    the last lot open (3 -> 2 as before, 2 -> 1, 1 -> no T1 signal at all). Returns (step or None, open lots after)."""
+    k = s["kind"]
+    if k in ("ENTRY", "RE-ENTRY"):
+        n = opening_lots(max_lots)
+        if n != s["lots"]:
+            s = dict(s, lots=n, message=f"{s['message']}\n{CUT_NOTE.format(n=n, of=LOTS)}" if s.get("message") else None)
+        return s, n
+    if k == "T1":
+        n = open_lots - 1
+        if n <= 0:
+            return None, open_lots
+        if n != s["lots"]:
+            old = f"book {s['lots']} of {LOTS} lots"
+            if s.get("message") and old not in s["message"]:
+                raise RuntimeError(f"the T1 text does not say {old!r} - cannot restate it for {n} of {open_lots}")
+            s = dict(s, lots=n, message=s["message"].replace(old, f"book {n} of {open_lots} lots") if s.get("message") else None)
+        return s, open_lots - n
+    if k in ("EXIT", "TARGET", "STOP", "WATCH ENDED"):
+        return s, 0
+    return s, open_lots
+
+
+def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why="", max_lots=None):
     """
     The signals order-manager does not have yet, in order. Raises on a stored position the run cannot explain.
 
     A step on a candle AFTER the row's last applied one is missing; a step ON that candle only if its effect is not
     in the row (two steps can share a candle). A CLOSED or REFUSED position takes nothing more. Outside entry_exit:
     an idea with no row is sent as REJECTED, and a RE-ENTRY ends the watch instead (and the idea's later steps go).
+    `max_lots` (run v2, 2026-12-02): the lots the daily-loss room covers - ENTRY / RE-ENTRY are cut to it, and T1
+    books all but the last lot open.
     """
     by_key = {(int(r["entry_ts"]), r["position_type"]): r for r in stored}
     for key, r in by_key.items():
@@ -144,11 +194,13 @@ def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why=""):
                                        message=f"SWEEP SIGNAL REJECTED - {why or mode}\n{d['entry']['message']}"), newest_ts))
                 continue
             steps = [d["entry"]] + d["steps"]
+            open_lots = 0
         elif row["status"] in ("CLOSED", "REFUSED"):
             continue
         else:
             last = int(row["last_update"])
             steps = [s for s in d["steps"] if s["candle_ts"] > last or (s["candle_ts"] == last and not applied(row, s))]
+            open_lots = _open_lots(row)
         for s in steps:
             if mode != ENTRY_EXIT and s["kind"] == "RE-ENTRY":
                 stamp = ist_datetime(s["candle_ts"] + 300).strftime("%Y-%m-%d %H:%M")
@@ -156,7 +208,9 @@ def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why=""):
                                        message=f"SWEEP WATCH ENDED {d['head']} - {stamp}\nre-entry refused by the risk manager: "
                                                f"{why or mode} - the watch ends\nfrom: sweep playbook"), newest_ts))
                 break
-            todo.append(_late(s, newest_ts))
+            s, open_lots = _sized(s, open_lots, max_lots)
+            if s is not None:
+                todo.append(_late(s, newest_ts))
     return todo
 
 

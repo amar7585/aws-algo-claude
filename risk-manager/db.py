@@ -27,12 +27,14 @@ def read_control(conn, now):
     `daily_loss_limit` (index point-lots) is read for the log only; the check uses `daily_loss_limit_rupees`."""
     cur = conn.cursor()
     cur.execute(f"SELECT set_at, kill_switch, max_open, max_trades_per_day, daily_loss_limit, daily_loss_limit_rupees, "
-                f"set_by, reason FROM {CONTROL_TABLE} WHERE set_at <= %s ORDER BY set_at DESC LIMIT 1", [int(now)])
+                f"set_by, reason, loss_per_lot_rupees FROM {CONTROL_TABLE} WHERE set_at <= %s ORDER BY set_at DESC LIMIT 1",
+                [int(now)])
     rows = cur.fetchall()
     if not rows:
         raise RuntimeError(f"{CONTROL_TABLE} has no row in force - no kill-switch state, no limits; nothing may run")
+    # loss_per_lot_rupees (2026-12-02, Amar "Cut lots"): the daily-loss room each lot needs - NULL = the rule is off.
     cols = ("set_at", "kill_switch", "max_open", "max_trades_per_day", "daily_loss_limit", "daily_loss_limit_rupees",
-            "set_by", "reason")
+            "set_by", "reason", "loss_per_lot_rupees")
     return {c: _plain(v) for c, v in zip(cols, rows[0])}
 
 

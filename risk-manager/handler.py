@@ -153,9 +153,10 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
         c = summary["confidence"]
         conf_txt = (f" | confidence long {c['long']['score']:+d} short {c['short']['score']:+d} "
                     f"(structure {c['long']['structure']}, levels {c['long']['levels']} / {c['short']['levels']})") if c else ""
-        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s%s -> %s", stamp,
+        lots_txt = f", room {a['room']:+,.0f} rupees max {a['max_lots']} lots" if a.get("max_lots") is not None else ""
+        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s%s%s -> %s", stamp,
                     event.get("source"), summary["modes"], a["open"], a["trades"], a["pnl_point_lots"], a["option_rupees"],
-                    f", force {a['force']}" if a["force"] else "", f", why: {'; '.join(a['why'])}" if a["why"] else "",
-                    conf_txt, STRATEGY_MANAGER_FUNCTION)
+                    lots_txt, f", force {a['force']}" if a["force"] else "",
+                    f", why: {'; '.join(a['why'])}" if a["why"] else "", conf_txt, STRATEGY_MANAGER_FUNCTION)
     summary["elapsed_seconds"] = round(time.monotonic() - started, 2)
     return summary

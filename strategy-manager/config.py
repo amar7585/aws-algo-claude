@@ -49,7 +49,9 @@ import os
 # on both sides.
 # --------------------------------------------------------------------------
 CONTEXT_VERSION = 4
-RUN_VERSION = 1
+# risk-manager's run block. v2 (2026-12-02, Amar "Cut lots"): each playbook's block adds `max_lots` (the lots the
+# daily-loss room covers; None = off). Passed through unchanged; only the version is asserted here.
+RUN_VERSION = 2
 
 # ---- alerts route on day_trend (Amar 2026-11-09; registry removed 2026-11-19) ------
 # A v2 alert arriving with day_trend up/down goes to the TREND playbooks below. Any
