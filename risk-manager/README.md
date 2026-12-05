@@ -60,6 +60,50 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
   (2026-12-02):** every block also carries `max_lots` (None = the rule is off), which the playbooks require - so
   `RUN_VERSION` is 2 here and in strategy-manager, and the four deploy together.
 
+## One trade at a time: only the holding playbook runs — DEPLOYED 2026-12-05 15:09 IST
+
+**Deployed Sat 2026-12-05 15:09:26 IST** (Amar "Deploy now", market closed), with the sweep at 15:09:28: code `rCP+lkWq7aUJIsMBa79yMORm9p+Z+euu2vZAbe4DE1c=`.
+**Rollback: risk-manager version 4 + sweep version 16 together** (the cut-lots code, `zQs9B+QN…` / `LEjjCOfb…`). No migration, no control row; first live run Mon 2026-12-07.
+
+**Why (Amar 2026-12-03):** on 12-03 the 12:25 trend short went in while the 12:00 short (same level, same stop line)
+was still open; both bled to the DAILY LOSS EXIT. Under O1 ("trend repeats allowed", max open 4) that was allowed.
+His words: "it should be one open trade at a time" -> "not per side man at a time only one trade" -> "i was under the
+impression that if we entered into the trade it will run only exit function of the the same playbook which given
+signal other playbooks are not run" -> **"it should run only playbook which has entered into trade"** -> "Yes, build it".
+
+**The rule** ([rules.py](rules.py) `holders`, `build_run`):
+- **holders** = the playbooks with a position OPEN, or a sweep WATCHING for its one re-entry - read from ALL of today's
+  live rows (a late older tick must not see a flat book). A holder that is neither a tick nor an alert playbook RAISES.
+- **While there is a holder, only the holder runs:** on a tick it alone is in the run block (the sweep with the base
+  mode, trend `exit_only` with its rows, as before); on an alert NOTHING is invoked (strategy-manager already skips a
+  playbook with no run, unchanged). Every block carries **`holding`** (True while the book holds a trade): the sweep
+  skips an idea of its own with no position - no row, no message - and keeps managing its own trade, its re-entry
+  included (`entry_exit`) or refused by a limit (`exit_only`).
+- New trades open only when the book is flat. The limits (8 a day, ₹20,000, lots by room, 15:00) still apply on top;
+  max open 4 stays in the control row but can no longer bind. A signal skipped while a trade is held sends **no**
+  message (its playbook is not run); REJECTED messages stay for the limits.
+- The log line adds `, holding strategy-trend-pullback - only the holder runs`. The run block's version stays 2 (the
+  new key is read only by the sweep, which requires it), so strategy-manager and trend are unchanged.
+- Known limit: the alert and the tick reach this function asynchronously, so a trend alert and a sweep tick on the
+  SAME candle can both see a flat book. Measured 0 times in 87 sessions with the live gate (P0, 2026-11-22); the runner's
+  section H names such a pair.
+
+**Measured** (git-ignored `pattern-recorder/replay/out/per-trade-cap-2026-12-03/one_open_report.md`, rule A0W):
+91 sessions 07-01..11-27, 1 ITM option, today's other rules: **-₹109,994 vs the old rules** [95% -214k, -15k], 54 entries
+skipped (26 winners), worst day -₹18,395 -> -₹10,944, max drawdown -₹31,194 -> -₹25,779. Amar approved it with that cost.
+
+**Tested 2026-12-03** (`pattern-recorder/replay/out/holder-only-2026-12-03/`):
+- `test_holder.py` 31/31: the routing (A1-A17: flat book == HEAD + `holding` False over 144 states; the holder's own
+  block == HEAD's over 36), the sweep (B1-B13, 4/4 mutations caught), the sweep handler (C1).
+- `sim_real.py`: the 91-session simulation with THIS `build_run` as the entry gate = **-₹109,994, 146 trades, 54
+  blocked - exactly the measured rule**.
+- `replay_holder.py` + `compare_holder.py` (`replay_report.md`): whole chain old vs new on the 7 live paper days
+  11-25..12-03: identical on 11-26 / 11-30 / 12-02; changed only where a trade was held - 11-25 trend 10:25 (the sweep
+  was watching), 11-27 4 of 6 shorts, 12-01 the 13:45 short, 12-03 the 12:25 short. Invariants I1-I4 pass every day.
+  (The replay marks rupees from the LIVE option rows, so its rupee figures after a skipped trade are not meaningful.)
+- Zip `rCP+lkWq7aUJIsMBa79yMORm9p+Z+euu2vZAbe4DE1c=` (8 modules; handler.py + rules.py changed). Deploys together with
+  the sweep `e4aCxyFT…`.
+
 ## Lots by the daily-loss room — DEPLOYED 2026-12-02 09:38 IST
 
 **Why (Amar 2026-12-02):** on 12-01 the day ended at ₹-23,794 against the ₹20,000 limit: the limit is checked once per

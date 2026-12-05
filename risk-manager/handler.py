@@ -20,7 +20,12 @@ It writes no table. It places no order. The playbooks keep their own entry and e
 their own positions on its instruction (so a stop or target inside the 15:10 candle still comes first).
 
 FAIL LOUDLY: a failure here means strategy-manager is not invoked and no playbook runs that tick - the safe
-side for entries; the next tick's playbook run catches up the missed steps. error-notifier reports it.
+side for entries; the next tick's playbook run catches up the missed steps of open trades (a missed ENTRY is not
+taken late - 2026-12-03). error-notifier reports it.
+
+ONE TRADE AT A TIME (Amar 2026-12-03, "it should run only playbook which has entered into trade"): while any
+position is open (or a sweep watches for its re-entry), only the playbook holding it is invoked, on ticks, to
+manage it - rules.build_run / rules.holders.
 
 THE DAILY-LOSS LIMIT IN OPTION RUPEES (Amar 2026-11-28, build plan approved): it reads the session's paper
 option rows (algo.option_paper_position, written by order-manager) and, while any option is open, makes ONE
@@ -126,6 +131,7 @@ def decide(event, now, conn, send=None, dhan_factory=make_dhan):
     run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS, conf)
     payload = dict(event, run=run)
     summary = {"kill_switch": False, "control_set_at": control["set_at"], "assessment": a, "confidence": conf,
+               "holding": run["holding"],
                "modes": {k: v["mode"] + (f" ({v['force']})" if v.get("force") else "") for k, v in run["playbooks"].items()}}
     return summary, payload, []
 
@@ -154,9 +160,11 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
         conf_txt = (f" | confidence long {c['long']['score']:+d} short {c['short']['score']:+d} "
                     f"(structure {c['long']['structure']}, levels {c['long']['levels']} / {c['short']['levels']})") if c else ""
         lots_txt = f", room {a['room']:+,.0f} rupees max {a['max_lots']} lots" if a.get("max_lots") is not None else ""
-        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s%s%s -> %s", stamp,
+        held = summary["holding"]
+        held_txt = f", holding {', '.join(held)} - only the holder runs" if held else ""
+        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s%s%s%s -> %s", stamp,
                     event.get("source"), summary["modes"], a["open"], a["trades"], a["pnl_point_lots"], a["option_rupees"],
                     lots_txt, f", force {a['force']}" if a["force"] else "",
-                    f", why: {'; '.join(a['why'])}" if a["why"] else "", conf_txt, STRATEGY_MANAGER_FUNCTION)
+                    f", why: {'; '.join(a['why'])}" if a["why"] else "", held_txt, conf_txt, STRATEGY_MANAGER_FUNCTION)
     summary["elapsed_seconds"] = round(time.monotonic() - started, 2)
     return summary

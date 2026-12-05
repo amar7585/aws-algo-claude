@@ -19,6 +19,27 @@ targets and risk-reward.
 | Writes | `algo.playbook_alerts` — the alert register, **only when `REGISTER_ENABLED=on`** — **on since 2026-11-14 22:01 IST** (CodeSha256 `6+z2tBAr…` since 2026-11-22 22:16 IST (P2a: every entered trade also recorded in `algo.position_master` through `order-manager`; `ORDER_MANAGER_FUNCTION=order-manager`; version 11 = `VwA8XnWp…`, the rollback); before it `VwA8XnWp…`, 2026-11-22 15:44 IST (2 of 3 lots booked at T1, the range midpoint); before it `TRtj+AW8…`, 2026-11-21 10:38 IST (session high / low pools removed), and `VGiH4SNG…`, 2026-11-20 22:48 IST (out at 15:15, before the closing auction), and `HVmgAGjN…`, bias removed 2026-11-19 20:49, and `yZ30IM0U…`, one rule set, 2026-11-19 20:37; versions kept: 10 = `TRtj+AW8…` (main c6ab155, published 2026-11-22 before T1 was added), 9 = `VGiH4SNG…` (main edbb47e, published 2026-11-21 before the session pools were removed), 8 = `HVmgAGjN…` (main 5eb3ed1), 7 = `RaMJeVy2…` (Amar's within-levels gate) - versions 1-6 deleted 2026-11-19). Otherwise nothing: its log and its Telegram messages are its output |
 | Secrets | `/algo/neon/connection` |
 
+## One trade at a time; never opens late — DEPLOYED 2026-12-05 15:09:28 IST
+
+Code `e4aCxyFTF0wGaMpe1o8fVbprlP+7x4zBnnPSu80c424=` (13 modules), rollback version 16 = `LEjjCOfb…` - together with
+risk-manager (version 4). First live run Mon 2026-12-07.
+
+Amar 2026-12-03 ("it should run only playbook which has entered into trade", "Yes, build it"; the rule and its
+measurement are in the [risk-manager README](../risk-manager/README.md)). While another playbook holds a trade this
+playbook is **not run at all**; while it holds one itself it runs only to manage that trade. Two changes here
+([record.py](record.py) `pending`, [handler.py](handler.py)):
+- **Never opens - or rejects - late.** An idea with no position is acted on only on the tick its own entry candle is
+  the newest. Before, the catch-up sent a missed idea late (a tick that failed for good); after a stretch of not being
+  run it would have opened a stale idea at its old price. Tick-by-tick replay of 91 sessions
+  (`holder-only-2026-12-03/late_check_report.md`): all 6 entered ideas were first derived on their own candle's tick,
+  so nothing traded before is lost. Steps of a STORED position still catch up late, as before.
+- **`holding`** (new, required in the run block; missing or not a boolean RAISES): True = the book holds a trade, so
+  an idea of its own with no position is skipped - no row, no message. Its own open / watching trade takes every step
+  as before, the re-entry included in `entry_exit` (ended by a limit in `exit_only`).
+- The derivation, the register and the gate are unchanged; the register is simply not rewritten on ticks it is not run.
+- Zip `e4aCxyFTF0wGaMpe1o8fVbprlP+7x4zBnnPSu80c424=` (13 modules; handler.py + record.py changed), with risk-manager
+  `rCP+lkWq…` - the two deploy together.
+
 ## Lots cut by the daily-loss room — DEPLOYED 2026-12-02 09:38:55 IST
 
 Code `LEjjCOfb0a3vKdUvCkSM5aHs9eDf7ul797Fw9Qkb/7M=` (13 modules), rollback version 15 = `qV7wa+AY…` - together with

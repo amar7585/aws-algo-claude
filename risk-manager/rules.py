@@ -14,10 +14,15 @@ entry and exit strategies (stop, target, exit conditions) and close their own po
                  their live marks, against daily_loss_limit_rupees - it replaced the point-lot check. A breach =
                  force_exit("DAILY LOSS EXIT") and no new trade for the rest of the day
   modes          entry_exit | exit_only (with why) | force_exit (with the reason; no entries either)
+  one trade      ONLY THE PLAYBOOK HOLDING A TRADE RUNS (Amar 2026-12-03: "it should run only playbook which has
+                 entered into trade"). While any position is OPEN - or a sweep is WATCHING for its one re-entry -
+                 no other playbook is invoked, the holder is invoked on ticks only, to manage its own trade, and
+                 its block says `holding: true`: an idea of its own with no position is skipped (no row, no
+                 message). New trades open only when the book is flat. The limits above still apply on top.
 
 A TICK playbook (the sweep) gets a mode on every tick. An ALERT playbook (trend) gets a mode on its alert,
 and on a tick only while it holds a position - then never entry_exit (it enters only on alerts), and with
-its position rows, so it needs no database.
+its position rows, so it needs no database. Every block carries `holding` (False while the book is flat).
 """
 
 import datetime
@@ -128,33 +133,52 @@ def _rows(positions, playbook, newest_ts):
             if p["playbook"] == playbook and p["status"] in (OPEN, WATCHING) and int(p["entry_ts"]) <= int(newest_ts)]
 
 
+def holders(positions, known):
+    """The playbooks holding a trade (Amar 2026-12-03): a position OPEN, or a sweep WATCHING for its one re-entry.
+    Read from ALL of today's live rows - a late or retried older tick must not see a flat book while a newer trade is
+    open. A holder this function cannot route RAISES: with it the book is not flat, and no playbook could follow it."""
+    held = sorted({p["playbook"] for p in positions if p["status"] in (OPEN, WATCHING)})
+    unknown = [fn for fn in held if fn not in known]
+    if unknown:
+        raise RuntimeError(f"open position(s) of {unknown}, not a tick or alert playbook here - no playbook could follow "
+                           f"them, and while they are open no other playbook may run")
+    return held
+
+
 def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=None):
-    """The run block: {"version", "kill_switch", "assessment", "playbooks": {name: {"mode", "force", "why", "positions",
-    "confidence"}}}. `confidence` (confidence.score(), 2026-12-01, RECORD ONLY) is handed to every playbook as it is; a
-    playbook carries its side on an ENTRY made on that candle. It changes no mode."""
+    """The run block: {"version", "kill_switch", "assessment", "holding", "playbooks": {name: {"mode", "force", "why",
+    "positions", "holding", "confidence", "max_lots"}}}. `confidence` (confidence.score(), 2026-12-01, RECORD ONLY) is
+    handed to every playbook as it is; a playbook carries its side on an ENTRY made on that candle. It changes no mode.
+
+    ONLY THE HOLDER RUNS (2026-12-03): while holders() is not empty, only they are in the block - on ticks only, an
+    alert invokes no playbook - each with `holding: true`."""
     if a["force"]:
         base = {"mode": FORCE_EXIT, "force": a["force"], "why": "; ".join(a["why"]) or a["force"]}
     elif a["why"]:
         base = {"mode": EXIT_ONLY, "force": None, "why": "; ".join(a["why"])}
     else:
         base = {"mode": ENTRY_EXIT, "force": None, "why": ""}
+    held = holders(positions, list(tick_playbooks) + list(alert_playbooks))
     playbooks = {}
     newest = a["newest_ts"]
     if source == TICK_SOURCE:
         for fn in tick_playbooks:
+            if held and fn not in held:
+                continue
             playbooks[fn] = dict(base, positions=_rows(positions, fn, newest))
         for fn in alert_playbooks:
             mine = _rows(positions, fn, newest)
             if mine:   # an alert playbook follows its positions on a tick; it never enters on one
                 m = base if base["mode"] == FORCE_EXIT else {"mode": EXIT_ONLY, "force": None, "why": base["why"] or "exit mode"}
                 playbooks[fn] = dict(m, positions=mine)
-    else:
+    elif not held:
         for fn in alert_playbooks:
             playbooks[fn] = dict(base, positions=_rows(positions, fn, newest))
     for fn in playbooks:
+        playbooks[fn]["holding"] = bool(held)           # 2026-12-03: an idea of its own with no position is skipped
         playbooks[fn]["confidence"] = confidence
         playbooks[fn]["max_lots"] = a["max_lots"]       # run v2 (2026-12-02): None = the lots-by-room rule is off
-    return {"version": RUN_VERSION, "kill_switch": False, "assessment": a, "playbooks": playbooks}
+    return {"version": RUN_VERSION, "kill_switch": False, "assessment": a, "holding": held, "playbooks": playbooks}
 
 
 def kill_switch_closes(positions, bars, playbook_names=None):

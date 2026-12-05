@@ -164,6 +164,9 @@ def read_context(event):
         raise RuntimeError(f"force_exit without a known reason: {run.get('force')!r}")
     if "max_lots" not in run:      # run v2 (2026-12-02): the lots the daily-loss room covers, None = off
         raise RuntimeError("the risk manager's run carries no `max_lots` (run v2) - this code needs it")
+    if not isinstance(run.get("holding"), bool):   # 2026-12-03: the book holds a trade - only that trade is managed
+        raise RuntimeError(f"the risk manager's run carries no boolean `holding` (one trade at a time, 2026-12-03) - "
+                           f"this code needs it: {run.get('holding')!r}")
     if not ORDER_MANAGER_FUNCTION:
         raise RuntimeError("ORDER_MANAGER_FUNCTION is unset - from context v4 every message and step goes through "
                            "order-manager, so this playbook cannot run without it")
@@ -259,7 +262,8 @@ def _run(conn, ctx, snapshot, instrument, daily, snapshot_ts, session_day, day_s
     # ---- the position record AND the messages, through order-manager (P2a / P2b) --------
     # Read, then catch up: only what the record is missing is sent - normally nothing. The risk manager's mode
     # (ctx["run"]) decides entries: outside entry_exit a would-be ENTRY is sent as REJECTED and a RE-ENTRY ends
-    # the watch; force_exit closes what is still open after this run's own steps (the 15:15 time exit at the
+    # the watch; an idea is never opened or rejected after its own tick, and is skipped while run["holding"]
+    # (2026-12-03, one trade at a time); force_exit closes what is still open after this run's own steps (the 15:15 time exit at the
     # 15:10 close, or the daily-loss exit). A failed call raises: Lambda's retry reruns the tick and order-manager
     # answers `duplicate` for what it already has - and since the message travels with the step, it is not sent
     # twice. AFTER this, the register (unchanged).
@@ -268,7 +272,8 @@ def _run(conn, ctx, snapshot, instrument, daily, snapshot_ts, session_day, day_s
     why = run.get("why") or run.get("force") or ""
     derived = record_lib.signals(bars, result, ctx["instrument"], day_start, POSITION_PLAYBOOK)
     stored = read_positions(conn, ctx["instrument"], POSITION_PLAYBOOK, day_start)
-    todo = record_lib.pending(derived, stored, int(bars[-1]["ts"]), run["mode"], why, max_lots=run["max_lots"])
+    todo = record_lib.pending(derived, stored, int(bars[-1]["ts"]), run["mode"], why, max_lots=run["max_lots"],
+                              holding=run["holding"])
     status = {(int(r["entry_ts"]), r["position_type"]): r["status"] for r in stored}
     sent_answers = []
 
@@ -298,12 +303,12 @@ def _run(conn, ctx, snapshot, instrument, daily, snapshot_ts, session_day, day_s
     by_result = {}
     for _, a in sent_answers:
         by_result[a["result"]] = by_result.get(a["result"], 0) + 1
-    record_summary = {"mode": run["mode"], "force": run.get("force"), "positions": len(derived), "stored": len(stored),
-                      "sent": len(todo) + len(closes), "forced": len(closes), "results": by_result,
+    record_summary = {"mode": run["mode"], "force": run.get("force"), "holding": run["holding"], "positions": len(derived),
+                      "stored": len(stored), "sent": len(todo) + len(closes), "forced": len(closes), "results": by_result,
                       "messages_sent": sum(1 for _, a in sent_answers if a.get("sent"))}
-    logger.info("record: mode %s%s, %d entered trades today, %d stored, %d signal(s) sent %s", run["mode"],
-                f" ({run['force']})" if run.get("force") else "", len(derived), len(stored), len(todo) + len(closes),
-                by_result or "")
+    logger.info("record: mode %s%s%s, %d entered trades today, %d stored, %d signal(s) sent %s", run["mode"],
+                f" ({run['force']})" if run.get("force") else "", " holding" if run["holding"] else "", len(derived),
+                len(stored), len(todo) + len(closes), by_result or "")
 
     # ---- the alert register - AFTER the messages ---------------------------------
     # Rebuilt whole from this run's derivation plus the same rules with the gate

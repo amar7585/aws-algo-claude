@@ -23,9 +23,17 @@ window and its 15:15 step as the alert register's record, but:
     closed at that candle's close (TIME EXIT at the 15:10 close; DAILY LOSS EXIT at the newest close).
 
 READ, THEN CATCH UP (Amar 2026-11-22). pending() compares the derivation with position_master and returns only
-what is missing; a step from an older candle (a tick that failed for good) is sent late, marked late. A
-position that is CLOSED or REFUSED takes no further step - whatever the derivation goes on to say. A stored
-position this run cannot explain RAISES; rows from a newer run are left alone.
+what is missing; a step of a stored position from an older candle (a tick that failed for good) is sent late,
+marked late. A position that is CLOSED or REFUSED takes no further step - whatever the derivation goes on to say.
+A stored position this run cannot explain RAISES; rows from a newer run are left alone.
+
+NEVER OPEN LATE, ONE TRADE AT A TIME (Amar 2026-12-03, "it should run only playbook which has entered into trade";
+build approved "Yes, build it"). An idea with NO position is acted on only on the tick its own entry candle is the
+newest: never opened, and never rejected, on a later one - while another playbook held a trade this playbook was not
+run at all, and catching up afterwards would open a stale idea at its old price. And while the book holds a trade
+(the risk manager's `holding`), an idea with no position is skipped - no row, no message; this playbook's own open
+or watching trade still takes its steps, re-entry included (entry_exit) or refused (exit_only), as before.
+Tick-by-tick replay 2026-12-03 (91 sessions): all 6 entered ideas were first derived on their own candle's tick.
 """
 
 import manage
@@ -169,7 +177,7 @@ def _sized(s, open_lots, max_lots):
     return s, open_lots
 
 
-def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why="", max_lots=None):
+def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why="", max_lots=None, holding=False):
     """
     The signals order-manager does not have yet, in order. Raises on a stored position the run cannot explain.
 
@@ -178,6 +186,8 @@ def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why="", max_lots=None):
     an idea with no row is sent as REJECTED, and a RE-ENTRY ends the watch instead (and the idea's later steps go).
     `max_lots` (run v2, 2026-12-02): the lots the daily-loss room covers - ENTRY / RE-ENTRY are cut to it, and T1
     books all but the last lot open.
+    An idea with no row (2026-12-03) is skipped - nothing sent - when its entry candle is older than `newest_ts` (never
+    opened or rejected late) or while `holding` (the book holds a trade: only that trade is managed).
     """
     by_key = {(int(r["entry_ts"]), r["position_type"]): r for r in stored}
     for key, r in by_key.items():
@@ -189,6 +199,8 @@ def pending(derived, stored, newest_ts, mode=ENTRY_EXIT, why="", max_lots=None):
         d = derived[key]
         row = by_key.get(key)
         if row is None:
+            if holding or int(d["entry"]["candle_ts"]) < int(newest_ts):
+                continue
             if mode != ENTRY_EXIT:
                 todo.append(_late(dict(d["entry"], kind="REJECTED", refused_reason=why or mode,
                                        message=f"SWEEP SIGNAL REJECTED - {why or mode}\n{d['entry']['message']}"), newest_ts))
