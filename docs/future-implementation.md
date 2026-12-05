@@ -321,6 +321,16 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 
 **Deployed 2026-12-02 09:38:53–09:38:57 IST, during the session** (no position open; the risk manager not yet called that day): risk-manager `zQs9B+QN…`, strategy-manager `8EFZ9y+5…`, sweep `LEjjCOfb…`, trend `TNPmQWKJ…` (run v2; rollback versions 3 / 2 / 15 / 6 together), the migration, and the control row at 09:39:24 (4 / 8 / NULL / 20000 / 2392). order-manager unchanged. The runner gained section L (entry lots == the risk manager's max lots).
 
+### One trade at a time (deployed 2026-12-05)
+
+**Why:** on 12-03 the 12:25 trend short went in while the 12:00 short was still open; both bled to the DAILY LOSS EXIT. O1 (max open 4, "trend repeats allowed", 2026-11-22) allowed it, while the 11-20 design (point 4 above) had only the holding playbook run. Amar 2026-12-03: "it should run only playbook which has entered into trade" (not max open 1, not per side), "Yes, build it"; 2026-12-05 "Deploy now".
+
+**The rule:** while any position is OPEN, or a sweep is WATCHING for its one re-entry, the risk manager routes only the holding playbook, on ticks, to manage that trade; an alert invokes no playbook; no new trade opens until the book is flat. The sweep never opens or rejects an idea late (only on its own entry candle's tick). The limits still apply on top.
+
+**Measured** (91 sessions, the 1 ITM option, vs the cut-lots rule): **-₹109,994** [-214k, -15k], 54 entries skipped (26 won, 23 lost); worst day -18.4k -> -10.9k; max drawdown -31.2k -> -25.8k. Amar accepted the cost. Live days replayed 11-25..12-03: changed 11-25, 11-27 (4 of 6), 12-01 (13:45), 12-03 (12:25).
+
+**Deployed Sat 2026-12-05 15:09 IST:** risk-manager `rCP+lkWq…` + sweep `e4aCxyFT…` (rollback versions 4 / 16 together); no migration, no control row. Runner section H. First live run Mon 2026-12-07.
+
 ### Build order
 
 | Phase | What | State |

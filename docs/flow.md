@@ -565,6 +565,11 @@ limit + the day's option result; `max_lots` = room // ₹2,392 (`risk_control.lo
 playbook's ENTRY / RE-ENTRY takes min(3, `max_lots`) lots and T1 then sells all but the last; 0 = every playbook
 exit-only. The DAILY LOSS EXIT at the limit is unchanged.
 
+**Since 2026-12-05 15:09 IST: one trade at a time.** While any position is OPEN - or a sweep is WATCHING for its one
+re-entry - the risk manager puts only the holding playbook in `run`, on ticks only (an alert then invokes no
+playbook), with `holding: true`. No new trade opens anywhere until the book is flat; the sweep never opens or rejects
+an idea on a later tick than its own entry candle.
+
 **The manager runs only on a v2.1 alert** (since 2026-11-09 16:04). On each
 5-minute poller tick, `pattern-recorder` re-derives the session's pattern events.
 An event that is new on this tick, sits at a key level (PDH, PDL, or the opening
