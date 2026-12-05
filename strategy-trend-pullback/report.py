@@ -21,7 +21,7 @@ def _p(x):
     return "-" if x is None else f"{x:.2f}"
 
 
-def render(candidate, detection, snapshot, stamp, lots=3):
+def render(candidate, detection, snapshot, stamp, lots=3, early_pts=None, early_k=None):
     c, d = candidate, detection
     up = c["side"] == "LONG"
     word = "below" if up else "above"
@@ -45,8 +45,16 @@ def render(candidate, detection, snapshot, stamp, lots=3):
     if lots < 3:
         lines.append(f"Lots   {lots} of 3 - cut by the daily-loss room (the risk manager)")
     lines.append(f"T1     {_p(t1)} (entry + 2R) -> " + (f"sell {lots - 1} of {lots} lots" if lots > 1 else "no sale (1 lot)"))
-    lines.append(f"       {'the last lot' if lots > 1 else 'the lot'}: stop to entry at +1R ({_p(c['entry'] + sg * c['risk'])}), "
-                 f"then trails on the previous 5-min candle's {'low' if up else 'high'}; out at the {FINAL_CLOSE_LABEL} close")
+    who = "the last lot" if lots > 1 else "the lot"
+    if early_pts is not None:
+        # 2026-12-05 (Amar "if market move one way then the nearest swing or entry point"): the early protect
+        lines.append(f"       stop to entry once price moves ~{early_pts:.0f} pts its way ({early_k:g} average candles) "
+                     f"or at +1R ({_p(c['entry'] + sg * c['risk'])}), whichever first; then the nearest clear swing;")
+        lines.append(f"       {who}: from +1R it trails on the previous 5-min candle's {'low' if up else 'high'}; "
+                     f"out at the {FINAL_CLOSE_LABEL} close")
+    else:
+        lines.append(f"       {who}: stop to entry at +1R ({_p(c['entry'] + sg * c['risk'])}), "
+                     f"then trails on the previous 5-min candle's {'low' if up else 'high'}; out at the {FINAL_CLOSE_LABEL} close")
     vz = d.get("vol_z")
     rv = d.get("rvol_tod")
     lines.append(f"v2: vol z {'-' if vz is None else f'{float(vz):.2f}'}, rvol {'-' if rv is None else f'{float(rv):.2f}'}x"

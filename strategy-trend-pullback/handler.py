@@ -44,7 +44,7 @@ import time
 
 import ordermgr
 import record
-from config import EXPECTED_CONTEXT_VERSION, ORDER_MANAGER_FUNCTION, POSITION_PLAYBOOK, TELEGRAM_ENABLED, TICK_SOURCE
+from config import EARLY_PROTECT_K, EXPECTED_CONTEXT_VERSION, ORDER_MANAGER_FUNCTION, POSITION_PLAYBOOK, TELEGRAM_ENABLED, TICK_SOURCE
 from report import render
 from pullback import clock, evaluate
 
@@ -121,7 +121,10 @@ def _entry(event, run, bars, detection):
     day = _session_start(trigger_ts)
     date = datetime.datetime.fromtimestamp(day + 19800, datetime.timezone.utc).date().isoformat()
     lots = record.entry_lots(run)     # 3, or fewer when the daily-loss room is short (2026-12-02)
-    text = render(result, detection, event["snapshot"], f"{date} {clock(trigger_ts)}", lots=lots)
+    # the early protect (2026-12-05): its distance at entry = EARLY_PROTECT_K x today's average 5-min range so far
+    early_pts = (EARLY_PROTECT_K * sum(b["high"] - b["low"] for b in bars) / len(bars)) if EARLY_PROTECT_K else None
+    text = render(result, detection, event["snapshot"], f"{date} {clock(trigger_ts)}", lots=lots, early_pts=early_pts,
+                  early_k=EARLY_PROTECT_K)
     sig = record.entry_signal(result, detection, event["instrument"], day, POSITION_PLAYBOOK, text, run["mode"],
                               run.get("why") or run.get("force") or "", lots=lots)
     # The risk manager's confidence score (2026-12-01, RECORD ONLY): this side's, when it was read on the entry

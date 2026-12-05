@@ -21,6 +21,35 @@ on no-trend days (Amar, 2026-11-09).
 | Writes | **nothing** — its log; since P2b `order-manager` records its steps and sends its message |
 | Secrets | **none** since 2026-11-25 (`/algo/telegram/brief` until then; unused since P2b) |
 
+## Early protect: stop to entry or the nearest swing once the trade has moved — DEPLOYED 2026-12-05 15:35 IST
+
+**Deployed Sat 2026-12-05 15:35:14 IST** (Amar "Deploy now", market closed): code `wfjjQNt1ruiYE2dRR1GcG3ImQZGc2/N8Mf5b/pOrEyU=` (7 modules). **Rollback: version 7** = `TNPmQWKJ…` (the cut-lots code), or set `EARLY_PROTECT_K=off`. No env change (1.5 is the code default). First live run Mon 2026-12-07.
+
+**Why (Amar 2026-12-03/05):** on 12-03 the 12:00 short (R = 199 pts) went 57 pts its way, turned at 13:00 and bled to
+the loss limit: the stop to entry waits for +1R, which never came. "if market move one way then the nearest swing or
+entry point" -> measured -> "Write the plan" -> **"Approve as planned"** (plan:
+`pattern-recorder/replay/out/structure-exit-2026-12-03/plan-early-protect.md`).
+
+**The rule** ([exits.py](exits.py) `steps(early_k=, swing_k=)`, [config.py](config.py) `EARLY_PROTECT_K` = 1.5,
+`SWING_K` = 1.0; `EARLY_PROTECT_K=off` = the rule before exactly):
+- once price has gone **1.5 x the session's average 5-min candle range** its way (a touch; today's candles from 09:15
+  through that one), the stop moves to **entry** from the next candle;
+- until +1R it then moves to each newly confirmed **clear swing** (a bounce of at least one average candle, confirmed
+  by a new session extreme - the 11-28 definition) nearer to price, never back;
+- hit on a touch (`BREAK-EVEN` at entry, `TRAILED OUT` at a swing); from +1R everything as before.
+- Messages: the first move sends `TREND STOP TO ENTRY ... price moved 1.5 average candles (N pts) its way`; swing moves
+  are stored, no message; the entry message names the early stop (~N pts at entry).
+
+**Measured** on top of one trade at a time (`protect_one_report.md`): +₹22,970 on 91 sessions [95% +2,933, +54,349],
+5 days better / 1 worse; live 11-30 -5,968, 12-03 +9,035; ≈ +₹26,037 over 95 days. 1.25 identical, 1.0 -₹25,490,
+1.75 +₹4,578. Entry-only (no swing part) ≈ +₹23,369.
+
+**Tested 2026-12-05** (`structure-exit-2026-12-03/test_early.py` 20/20): off == the committed code on 217 cases x 3 lot
+sizes; at 1.5 == the measured rule on all 217; edge cases. Whole-chain replay 2b546a2 vs new on 11-25..12-04
+(`replay_report.md`): trades change only on 11-30 (long out 14:05 at the 25937.20 swing) and 12-03 (12:00 short out at
+entry on the 13:00 candle); elsewhere only the entry-message wording (11-27: an early stop set, not hit).
+order-manager unchanged (a stop move before +1R and a TRAIL at entry apply as today). Runner section X checks it.
+
 ## Lots cut by the daily-loss room — DEPLOYED 2026-12-02 09:38:57 IST
 
 Code `TNPmQWKJpxx5HQXe+5Fsz49AZkOLhVn2RKI0PtcjM2U=` (7 modules), rollback version 6 = `+I59NxaM…` - together with

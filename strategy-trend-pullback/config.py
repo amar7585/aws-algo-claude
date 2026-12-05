@@ -38,6 +38,16 @@ STOP_BUFFER_PCT = float(os.environ.get("STOP_BUFFER_PCT", "0.03"))
 STOP_BUFFER_RANGE_FACTOR = float(os.environ.get("STOP_BUFFER_RANGE_FACTOR", "0.5"))
 STOP_BUFFER_LOOKBACK_BARS = int(os.environ.get("STOP_BUFFER_LOOKBACK_BARS", "6"))
 
+# ---- the early protect (Amar 2026-12-05: "if market move one way then the nearest swing or entry point") -------
+# Once the trade has moved EARLY_PROTECT_K x the session's average 5-min candle range its way, the stop goes to entry,
+# then (until +1R) to each newer clear swing nearer to price - a swing confirmed by a new session extreme after a
+# bounce of at least SWING_K average candles (the 11-28 definition). From +1R the live trail as before (exits.py).
+# Measured on top of one trade at a time: +₹22,970 / 91 sessions at 1.5 (1.25 identical; 1.0 -₹25,490).
+# "off" (or empty) = today's rule exactly.
+_epk = os.environ.get("EARLY_PROTECT_K", "1.5").strip().lower()
+EARLY_PROTECT_K = None if _epk in ("", "off", "none") else float(_epk)
+SWING_K = float(os.environ.get("SWING_K", "1.0"))
+
 # ---- targets -----------------------------------------------------------------------
 # T1 = the session extreme before the trigger candle, then stop to break-even on
 # the remainder; T2 = the remainder held to this candle's close (the index

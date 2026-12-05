@@ -20,6 +20,7 @@ are stored (tsl_stop_loss) and NOT messaged (Amar 2026-11-23).
 """
 
 import exits
+from config import EARLY_PROTECT_K, SWING_K
 
 LAST_LIVE_MINUTE = 15 * 60 + 10
 
@@ -89,6 +90,11 @@ def _texts(row, s, side):
     if k == "STOP MOVE":
         if not s.get("first"):
             return None
+        if s.get("early"):          # 2026-12-05: the early protect, before +1R
+            return (f"TREND STOP TO ENTRY {word} - {st}\nprice moved {EARLY_PROTECT_K:g} average candles ({s['moved']:.1f} pts) "
+                    f"its way - the stop is now {s['stop']:.2f} (entry {e:.2f}); until +1R it moves to a newer clear swing, "
+                    f"then trails on the previous candle's {'low' if side == 'LONG' else 'high'}, never back past entry\n"
+                    f"from: trend playbook")
         return (f"TREND STOP TO ENTRY {word} - {st}\nprice reached +1R - the stop is now {s['stop']:.2f} "
                 f"(entry {e:.2f}); from the next candle it trails on the previous candle's "
                 f"{'low' if side == 'LONG' else 'high'}, never back past entry\nfrom: trend playbook")
@@ -138,7 +144,7 @@ def pending(row, bars, newest_ts, closing=False):
         return []
     path = exits.steps(bars, int(row["entry_ts"]), row["position_type"], float(row["open_avg"]), float(row["stop_loss"]),
                        float(row["risk_pts"]), float(row["t1_target"]) if row.get("t1_target") is not None else None,
-                       lots=opening_lots(row))
+                       lots=opening_lots(row), early_k=EARLY_PROTECT_K, swing_k=SWING_K)
     last = int(row["last_update"])
     out = []
     for s in path:
