@@ -460,7 +460,7 @@ flowchart TD
 
     MGR --> SRC{"a tick payload?"}
     SRC -->|"tick"| TICKINV["<b>Event invoke</b> TICK_PLAYBOOKS<br/><i>whatever the regime: context v4 + run<br/>+ today's closed candles + tick</i>"]
-    SRC -->|"tick, trend holds a position"| TEX["strategy-trend-pullback, exit mode<br/><i>the decided trail over today's candles<br/>-> only the steps the record lacks</i>"]
+    SRC -->|"tick, trend holds a position"| TEX["strategy-trend-pullback, exit mode<br/><i>the decided trail over today's candles (+ the early protect, 2026-12-05)<br/>-> only the steps the record lacks</i>"]
     TEX --> OMX{{"order-manager<br/><i>records + sends each step once</i>"}}
     SRC -->|"an alert"| DT{"detection.day_trend?"}
     DT -->|"up / down"| TINV["<b>Event invoke</b> TREND_PLAYBOOKS<br/><i>context v4 + run + detection + index_bars</i>"]
@@ -569,6 +569,10 @@ exit-only. The DAILY LOSS EXIT at the limit is unchanged.
 re-entry - the risk manager puts only the holding playbook in `run`, on ticks only (an alert then invokes no
 playbook), with `holding: true`. No new trade opens anywhere until the book is flat; the sweep never opens or rejects
 an idea on a later tick than its own entry candle.
+
+**Since 2026-12-05 15:35 IST, the trend's early protect.** Before +1R, once a trend trade has moved 1.5 x the day's average
+5-min candle its way, its stop moves to entry, then to any newer clear swing nearer to price (stop moves through
+order-manager; the first sends a `TREND STOP TO ENTRY` message, swing moves none). From +1R the trail as before.
 
 **The manager runs only on a v2.1 alert** (since 2026-11-09 16:04). On each
 5-minute poller tick, `pattern-recorder` re-derives the session's pattern events.

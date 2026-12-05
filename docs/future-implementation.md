@@ -331,6 +331,16 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 
 **Deployed Sat 2026-12-05 15:09 IST:** risk-manager `rCP+lkWq…` + sweep `e4aCxyFT…` (rollback versions 4 / 16 together); no migration, no control row. Runner section H. First live run Mon 2026-12-07.
 
+### The trend's early protect (deployed 2026-12-05)
+
+**Why:** on 12-03 the 12:00 trend short (R = 199 pts: entered 185 pts beyond the stop line) went 57 pts its way, the move failed at 13:00-13:05 and it bled to the loss limit; the stop to entry waited for +1R. Amar: "if market move one way then the nearest swing or entry point" (not a swing-break exit, which measured about flat).
+
+**The rule:** once price has moved 1.5 x the session's average 5-min candle its way, the stop moves to entry; until +1R it then moves to each newer clear swing nearer to price (the 11-28 definition); a touch exits. From +1R the live trail. `EARLY_PROTECT_K` in the trend's config (off = before).
+
+**Measured** on top of one trade at a time (91 sessions, the 1 ITM option): +₹22,970 [95% +2,933, +54,349], 5 days better / 1 worse; live 11-30 -₹5,968 (a long cut at a swing), 12-03 +₹9,035 (out at entry at 13:00); ≈ +₹26,037 over 95 days. k 1.0 -₹25,490, 1.25 identical, 1.75 +₹4,578; entry-only (no swing part) ≈ +₹23,369. Two days carry most of it (10-15, 12-03).
+
+**Deployed Sat 2026-12-05 15:35 IST:** strategy-trend-pullback `wfjjQNt1…` (rollback version 7). Tested: off == the old code and 1.5 == the measured rule on 217 trades; the chain replay 11-25..12-04 changes trades only on 11-30 and 12-03. Runner section X. First live run Mon 2026-12-07.
+
 ### Build order
 
 | Phase | What | State |
