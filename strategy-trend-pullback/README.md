@@ -21,7 +21,9 @@ on no-trend days (Amar, 2026-11-09).
 | Writes | **nothing** — its log; since P2b `order-manager` records its steps and sends its message |
 | Secrets | **none** since 2026-11-25 (`/algo/telegram/brief` until then; unused since P2b) |
 
-## VWAP entry check and lots by the confidence score — BUILT 2026-12-09, NOT YET DEPLOYED
+## VWAP entry check and lots by the confidence score — DEPLOYED 2026-12-09 17:51 IST
+
+**Deployed 2026-12-09 17:51:26 IST** (Amar "Yes, deploy", after the close), after risk-manager: code `r5wmb68ywobWOTevO80nHhS3bWGvyEAZUzFwRlEv0Ws=` (7 modules). **Rollback: version 8** = `wfjjQNt1…` (the early-protect code), together with the other three. First live run Thu 2026-12-10; runner sections V and L judge it.
 
 Amar 2026-12-09, after the 12-08 13:40 long below VWAP: "add vwap check to trend entry ... in both index as well as
 future"; lots by the risk manager's score, "Option 2"; "Yes, prepare it".
@@ -44,7 +46,7 @@ future"; lots by the risk manager's score, "Option 2"; "Yes, prepare it".
 - Results, losses first: see the [risk-manager README](../risk-manager/README.md). On the live days it would have stood
   down the 12-08 13:40 long.
 - Code `r5wmb68ywobWOTevO80nHhS3bWGvyEAZUzFwRlEv0Ws=` (7 modules; `handler`, `pullback`, `record` and `report` changed).
-  It deploys after risk-manager, because it needs the score's `lots`.
+  It deployed after risk-manager, because it needs the score's `lots`.
 
 ## Early protect: stop to entry or the nearest swing once the trade has moved — DEPLOYED 2026-12-05 15:35 IST
 

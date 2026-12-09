@@ -26,7 +26,7 @@ flowchart TD
 
     subgraph STRAT["The strategy plane - chained, not scheduled"]
         PD["<b>pattern-detector</b><br/><i>invoked - the two-clock turn rule<br/>LOG-ONLY since 2026-11-09 16:04</i>"]
-        RM["<b>risk-manager</b><br/><i>invoked - kill switch, hard rules, limits<br/>+ the confidence score (record only, 2026-12-01)<br/>live since 2026-11-23 17:22</i>"]
+        RM["<b>risk-manager</b><br/><i>invoked - kill switch, hard rules, limits<br/>+ the confidence score (2026-12-01; VWAP + trend lots since 2026-12-09)<br/>live since 2026-11-23 17:22</i>"]
         MGR["<b>strategy-manager</b><br/><i>invoked - a PURE ROUTER</i>"]
         OM["<b>order-manager</b><br/><i>sync, one signal per call<br/>the only writer of position_master</i>"]
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
@@ -558,7 +558,7 @@ and adds one option line to the message. Exits are still decided on the index.
 the risk manager works out, for each side, structure (the agreed clear swings on today's 5-min candles) + levels
 (ORH / PDH / call wall broken; the mirror for a short), −2..+2. A playbook that enters on that same candle carries
 its side's score on the ENTRY; `order-manager` stores it in `position_master.confidence` and adds one line to the
-entry message. It changes no mode, lot, limit or exit; sizing by it is a later decision.
+entry message. Until 2026-12-09 it changed no mode, lot, limit or exit.
 
 **Since 2026-12-02 09:38 IST `run` (v2) also carries `max_lots` — lots by the daily-loss room.** room = the ₹20,000
 limit + the day's option result; `max_lots` = room // ₹2,392 (`risk_control.loss_per_lot_rupees`, NULL = off). A
@@ -573,6 +573,13 @@ an idea on a later tick than its own entry candle.
 **Since 2026-12-05 15:35 IST, the trend's early protect.** Before +1R, once a trend trade has moved 1.5 x the day's average
 5-min candle its way, its stop moves to entry, then to any newer clear swing nearer to price (stop moves through
 order-manager; the first sends a `TREND STOP TO ENTRY` message, swing moves none). From +1R the trail as before.
+
+**Since 2026-12-09 17:51 IST, VWAP and the trend's lots by the score.** pattern-recorder hands every index candle with
+`vwap` (the index's session VWAP), `fut_close` and `fut_vwap` (the near-month future's). The score adds VWAP (+1 when the
+close is beyond VWAP on both the index and the future on the side, −1 against on both): structure + levels + VWAP,
+−3..+3, and each side carries lots (+3 → 3, 0..+2 → 2, below 0 → 1). The trend stands down unless its trigger candle
+closes beyond VWAP on both, and opens the score's lots, cut by `max_lots`; the sweep keeps 3. Modes, limits and exits
+unchanged.
 
 **The manager runs only on a v2.1 alert** (since 2026-11-09 16:04). On each
 5-minute poller tick, `pattern-recorder` re-derives the session's pattern events.

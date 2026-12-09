@@ -27,9 +27,11 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only) |
 | Writes | `algo.position_master` and, since 2026-11-28, `algo.option_paper_position` — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
-| Status | **running.** P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); **the confidence score `S+ZcDcpZ…` since 2026-12-01 08:52:51 IST** (rollback version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+| Status | **running.** P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
 
-## The confidence line, with VWAP — BUILT 2026-12-09, NOT YET DEPLOYED
+## The confidence line, with VWAP — DEPLOYED 2026-12-09 17:51 IST
+
+**Deployed 2026-12-09 17:51:32 IST** (Amar "Yes, deploy"), last of the four: code `/NbCNtDUdhxyG6kMPzro2LVcE6t6Ila2SJsWDxrAqaQ=`. **Rollback: version 4** = `S+ZcDcpZ…`.
 
 Message text only.
 - The opening message's confidence line drops `- record only, lots unchanged`, because the trend's lots follow the
@@ -38,7 +40,7 @@ Message text only.
 - Unchanged: the contract (v1) and the record. The stored `confidence` simply carries the score's new keys.
 - Code `/NbCNtDUdhxyG6kMPzro2LVcE6t6Ila2SJsWDxrAqaQ=` (8 modules; `handler` changed). It can deploy in any order with
   the other three.
-- On deploy, the record-only example in the contract section below becomes history.
+- The record-only example in the contract section below is history since this deploy.
 
 ## The contract — `contract_version` 1
 
@@ -61,7 +63,7 @@ Message text only.
 
 **Kinds:** `ENTRY`, `REJECTED`, `T1`, `EXIT` (with `watch: true` for the sweep's exit-and-watch), `WATCH ENDED`, `RE-ENTRY`, `STOP`, `TARGET`, `TRAIL`, `STOP MOVE`, `TIME EXIT`, `DAILY LOSS EXIT`, `KILL SWITCH EXIT`.
 
-**`confidence` (optional, since 2026-12-01, RECORD ONLY):** the risk manager's trend confidence score for the
+**`confidence` (optional, since 2026-12-01; record only until 2026-12-09):** the risk manager's trend confidence score for the
 signal's side ([risk-manager README](../risk-manager/README.md)), carried by a playbook on an `ENTRY` / `REJECTED`
 made on the candle it was read on.
 - Validated: an object with an int `score` and text `structure` and `levels`, on an opening kind only. Anything else

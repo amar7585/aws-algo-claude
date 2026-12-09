@@ -14,7 +14,8 @@ no deploy. First read live: Wed 2026-11-25. Plan: `p3-limits-plan-2026-11-23.md`
 4 / 8 / NULL / 20000, 'option paper deploy'; live since Mon 2026-11-30, first day ALL PASS). See the option-rupee sections below.
 
 **Since 2026-12-01 08:53 IST it also works out the trend confidence score, RECORD ONLY** (section below): code
-`xPSb//xD…`, rollback version 2 = `hcXjKr4u…`.
+`xPSb//xD…`, rollback version 2 = `hcXjKr4u…`. **Since 2026-12-09 17:51 IST the score includes VWAP and sizes the
+trend's lots** (section below): code `9gCgIbkB…`, rollback version 5 = `rCP+lkWq…`.
 
 **Lots by the daily-loss room — DEPLOYED 2026-12-02 09:38:53 IST** (Amar: "Cut lots", "Cut lots, as built", "deploy now";
 section below): a new entry takes only the lots the room left under the ₹20,000 limit covers; run block v2. Code
@@ -60,7 +61,9 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
   (2026-12-02):** every block also carries `max_lots` (None = the rule is off), which the playbooks require - so
   `RUN_VERSION` is 2 here and in strategy-manager, and the four deploy together.
 
-## VWAP in the score, and the trend's lots by the score — BUILT 2026-12-09, NOT YET DEPLOYED
+## VWAP in the score, and the trend's lots by the score — DEPLOYED 2026-12-09 17:51 IST
+
+**Deployed 2026-12-09 17:51:18 IST** (Amar "Yes, deploy", after the close), after pattern-recorder (17:51:12) and before the trend (17:51:26) and order-manager (17:51:32). Code `9gCgIbkB+rYw2eXIZeLMwpJyrnz6B9Pr2stEz0NVVxY=`. **Rollback: version 5** = `rCP+lkWq…` (all four together, in reverse order: order-manager v4, trend v8, this v5, pattern-recorder v4). No env change, no migration, no control row. First live run Thu 2026-12-10.
 
 Amar 2026-12-09: VWAP "in both index as well as future ... allocate it in confidance score as well"; lots "low agains
 the odd trade is 1 lot netral will have 2 full confidance will have 3 lots" ("Option 2"); "Yes, prepare it".
@@ -101,16 +104,16 @@ secondary"):
   (−₹15,298 on the index).
 - The samples are small (18 + 7 days): a worst day here is what happened, not a bound on what can happen.
 
-**To deploy:**
+**Deploy facts:**
 - Code `9gCgIbkB+rYw2eXIZeLMwpJyrnz6B9Pr2stEz0NVVxY=` (8 modules; `handler`, `rules` and `confidence` changed).
-- It deploys after pattern-recorder and before strategy-trend-pullback.
+- It deployed after pattern-recorder and before strategy-trend-pullback.
 - The daily validation judges it in two places in `pattern-recorder/replay/out/validation-2026-11-30/` (git-ignored):
   - section V (`vwap_check.py`): the live VWAPs against the stored candles, every trend entry and every VWAP
     stand-down;
   - section L (`lots_check.py`): the trend's lots by score.
 
   `test_vwap_check.py` there checks the new code over 25 days, and 8 of 8 deliberate faults are caught.
-- On deploy, the record-only section below becomes history: the score's lots then size the trend.
+- The record-only section below is history since this deploy: the score's lots now size the trend.
 
 ## One trade at a time: only the holding playbook runs — DEPLOYED 2026-12-05 15:09 IST
 
@@ -194,7 +197,7 @@ manager not yet called that day), with the migration and the control row (`set_a
   risk-manager 3, strategy-manager 2, trend 6, sweep 15 (published 2026-12-02 09:38, the code live before).
 - Migration [2026-12-02-loss-per-lot.sql](../migrations/2026-12-02-loss-per-lot.sql) applied 09:38.
 
-## The trend confidence score — RECORD ONLY, since 2026-12-01 ([confidence.py](confidence.py), pure)
+## The trend confidence score — RECORD ONLY from 2026-12-01 until 2026-12-09 ([confidence.py](confidence.py), pure)
 
 **Why (Amar 2026-11-30):**
 - Market structure is a confirmation, never the decider ("structure can break anytime").

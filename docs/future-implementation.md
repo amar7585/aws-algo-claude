@@ -341,6 +341,16 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 
 **Deployed Sat 2026-12-05 15:35 IST:** strategy-trend-pullback `wfjjQNt1…` (rollback version 7). Tested: off == the old code and 1.5 == the measured rule on 217 trades; the chain replay 11-25..12-04 changes trades only on 11-30 and 12-03. Runner section X. First live run Mon 2026-12-07.
 
+### VWAP entry check + lots by the confidence score (deployed 2026-12-09)
+
+**Why:** the 12-08 13:40 trend long was taken below VWAP on a day of lower lows (−₹15,298 on the index). Amar: "add vwap check to trend entry ... in both index as well as future use vwamp and allocate it in confidance score as well"; lots "low agains the odd trade is 1 lot netral will have 2 full confidance will have 3 lots" ("Option 2").
+
+**The rule:** pattern-recorder hands every candle with the index's and the near-month future's session VWAP. The trend stands down unless its trigger candle closes beyond VWAP on both (above for a long). The score = structure + levels + VWAP (−3..+3); its lots (+3 → 3, 0..+2 → 2, below 0 → 1) size the trend's entry, still cut by the daily-loss room. The sweep keeps 3 lots.
+
+**Measured, losses first, clean data only** (from 2026-11-01; Amar: "we need to focus on lossess not on profit how much wrong we can go profit is secondary"): 18 sessions 11-02..11-27 (option ₹) max drawdown −10,106 vs −11,816, worst day −6,545 vs −7,255, worst trade −6,545 vs −8,851, total +53,573 vs +70,507; 7 live days 11-30..12-08 (index ₹) drawdown −7,468 vs −25,574, worst day −6,266 vs −14,800, total −7,137 vs −24,911. Small samples.
+
+**Deployed 2026-12-09 17:51 IST** (Amar "Yes, deploy", after the close): pattern-recorder `K+UvjoKq…`, risk-manager `9gCgIbkB…`, strategy-trend-pullback `r5wmb68y…`, order-manager `/NbCNtDU…`, in that order; rollback versions 4 / 5 / 8 / 4, in reverse order. Runner sections V and L. First live run Thu 2026-12-10.
+
 ### Build order
 
 | Phase | What | State |
