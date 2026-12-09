@@ -214,16 +214,19 @@ Response arrays: `open/high/low/close/volume/timestamp/open_interest`; timestamp
 
 ## State so far
 
-`session_observations` has **22 rows**, all NIFTY INDEX, counted 2026-11-28:
-- 4× 2026-09-17, 2× 2026-09-18, 1× 2026-09-21, 1× 2026-10-30, 1× 2026-11-04, 2× 2026-11-13,
-  2× 2026-11-16, 1× 2026-11-17, 1× 2026-11-18, 1× 2026-11-19, 1× 2026-11-20, 1× 2026-11-23,
-  1× 2026-11-25, 2× 2026-11-26, 1× 2026-11-27;
+`session_observations` has **14 rows**, all NIFTY INDEX, counted 2026-12-09:
+- 1× 2026-11-04, 2× 2026-11-13, 2× 2026-11-16, 1× 2026-11-17, 1× 2026-11-18, 1× 2026-11-19,
+  1× 2026-11-20, 1× 2026-11-23, 1× 2026-11-25, 2× 2026-11-26, 1× 2026-11-27;
+- the 8 rows before 2026-11-01 (4× 09-17, 2× 09-18, 1× 09-21, 1× 10-30) were **deleted 2026-12-09** on Amar's
+  word under the clean-data rule (validate only on sessions from 2026-11-01). They were judged on 15-min data
+  only (except 10-30), with no stored day trend and no machine values. Row numbers below and in older notes
+  counted them: old row N = row N-8 now;
 - verified against Dhan REST where noted;
-- the first 11 carry no `alert_ts` / `entry_ts` / `entry_price` (the columns were added
-  2026-11-14; nothing was backfilled); rows 12–16 carry Amar's own marks; rows 17–22 carry the
-  machine's values (rows 18 and 21 have a NULL entry: the machine missed them).
+- the first 3 carry no `alert_ts` / `entry_ts` / `entry_price` (the columns were added
+  2026-11-14; nothing was backfilled); rows 4–8 carry Amar's own marks; rows 9–14 carry the
+  machine's values (rows 10 and 13 have a NULL entry: the machine missed them).
 
 Standing plan: keep hand-logging each session until the rules are clear enough to automate.
 - The detector is deployed log-only.
 - Its v2 recorder is live and is checked against these rows: 7 of the first 9 matched in the
-  replay (`pattern-recorder/v2-phase-a-replay.md`).
+  replay (`pattern-recorder/v2-phase-a-replay.md`; most of those 9 were among the rows deleted 2026-12-09).

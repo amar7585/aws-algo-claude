@@ -18,6 +18,35 @@ one SSM read.
 
 `data/`, `driver/` and `out/` are git-ignored.
 
+## Clean-data validation starts 2026-11-01
+
+Amar, 2026-12-09: "make note from 1 nove is clean data validation", then "do the clean up now and implement this".
+**Every measurement, replay total and decision table uses only sessions from 2026-11-01 onward, plus the live days.**
+Earlier sessions are never added into a total.
+
+Why: a replay total over 91 sessions (07-01..11-27) mixed 73 sessions that lack part of the live inputs, and a
+decision was taken on it. What Neon holds, checked 2026-12-09:
+
+| From | Stored |
+|---|---|
+| 2026-07-01 | 5-min / 15-min / daily candles, index and future, with volume (real; keep - `candle_daily` feeds the live SMA 200) |
+| 2026-09-15 10:00 | `intraday_fno_data` (walls, OI, max pain), `option_chain_snapshot`, `intraday_sentiments` - but its `day_trend` is stored only from **2026-11-09 11:15** (NULL before; a replay recomputes it). Gaps: 09-30 from 12:00 (futures rollover), 10-08 from 12:30; first row 10:00 until 09-18, 09:45 after |
+| 2026-10-19 09:35 | the 5-min poller: `fno_5m_snapshot`, `fno_5m_leg` |
+| 2026-11-06 .. 11-30 | the trade tables: `pattern_events` (11-06), `playbook_alerts` (11-13), `position_master` (11-25), `option_paper_position` (11-30) |
+
+Before 09-15 a replay has to make up the day trend and has no walls, OI or sentiment; before 10-19 it makes up the
+5-min ticks. The option prices it used for July..October came from Dhan's expired-options data, not from Neon.
+
+On 2026-12-09 the replayed sessions before 11-01 were moved out of the reference replay sets into
+`out/_before_2026-11-01/` (`out/clean_before_2026-11-01.py`), and `out/chain-91-2026-12-06/sessions.json` now lists
+the 18 clean sessions 11-02..11-27 - so every runner and comparison built on it reads clean days only. The same day,
+Amar: "do not delete candle data delete references and testing data" - so all testing / reference data **before
+2026-09-15** was **deleted** (`out/delete_before_2026-09-15.py`): those replayed sessions and Dhan's expired-option pulls
+for those days (`out/p5-dhan-orders-2026-11-28/dhan_rolling*`). Only 09-30..10-30 remains in `out/_before_2026-11-01/`,
+outside every reference set (`MANIFEST.md` lists both steps). **Candles were not deleted** - in Neon or locally: they
+are real, a clean day needs the days before it for PDH / PDL and its volume history, and `candle_daily` feeds the live
+SMA 200. Measurement scripts from before 12-09 that re-simulated July..September can no longer reproduce those days.
+
 ## Running it
 
 From the repo root, in Git Bash:
