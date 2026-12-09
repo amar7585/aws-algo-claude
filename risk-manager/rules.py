@@ -147,8 +147,10 @@ def holders(positions, known):
 
 def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=None):
     """The run block: {"version", "kill_switch", "assessment", "holding", "playbooks": {name: {"mode", "force", "why",
-    "positions", "holding", "confidence", "max_lots"}}}. `confidence` (confidence.score(), 2026-12-01, RECORD ONLY) is
-    handed to every playbook as it is; a playbook carries its side on an ENTRY made on that candle. It changes no mode.
+    "positions", "holding", "confidence", "max_lots"}}}. `confidence` (confidence.score(), 2026-12-01; VWAP and the
+    side's `lots` since 2026-12-09) is handed to every playbook as it is; a playbook carries its side on an ENTRY made
+    on that candle, and the trend playbook sizes that entry with the side's lots (still cut to `max_lots`). It
+    changes no mode.
 
     ONLY THE HOLDER RUNS (2026-12-03): while holders() is not empty, only they are in the block - on ticks only, an
     alert invokes no playbook - each with `holding: true`."""

@@ -203,7 +203,7 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
                             stamp, e["family"], e["direction"])
                 continue
             payload = dispatch.manager_payload(index, fifteen, daily, e, day_trend, pt.RULES_VERSION,
-                                               session["index_bars"])
+                                               session["index_bars"], session["session_bars"])
             if db.claim_and_mark(conn, row, "manager_sent_at", lambda: dispatch.invoke_manager(payload), now):
                 sent_manager += 1
 
@@ -220,7 +220,7 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
                 if daily is None:
                     daily = db.read_daily(conn, security_id, instrument_type, day_start)
                 dispatch.invoke_manager(dispatch.tick_payload(index, fifteen, daily, session["index_bars"],
-                                                              snapshot_ts, closed_by))
+                                                              snapshot_ts, closed_by, session["session_bars"]))
                 tick_handoff = True
     finally:
         try:

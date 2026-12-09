@@ -186,9 +186,11 @@ def apply(conn, sig, dry_run, now, send, telegram_enabled=TELEGRAM_ENABLED, opti
             text = sig.get("message")
             conf = sig.get("confidence")
             if text is not None and conf is not None:
-                # the risk manager's confidence score (2026-12-01, record only) - one line on the opening message
+                # the risk manager's confidence score (2026-12-01; VWAP 2026-12-09) - one line on the opening message.
+                # The trend playbook's lots follow it (its own text says how many); the sweep's do not.
+                vw = f", vwap {conf['vwap']} with the side" if conf.get("vwap") is not None else ""
                 text = (f"{text}\nconfidence {conf['score']:+d} (structure {conf['structure']}, "
-                        f"levels {conf['levels']} broken) - record only, lots unchanged")
+                        f"levels {conf['levels']} broken{vw})")
             if text is not None and o is not None:
                 text = f"{text}\n{o['line']}"
             sent = False

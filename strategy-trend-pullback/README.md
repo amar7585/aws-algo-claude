@@ -21,6 +21,31 @@ on no-trend days (Amar, 2026-11-09).
 | Writes | **nothing** — its log; since P2b `order-manager` records its steps and sends its message |
 | Secrets | **none** since 2026-11-25 (`/algo/telegram/brief` until then; unused since P2b) |
 
+## VWAP entry check and lots by the confidence score — BUILT 2026-12-09, NOT YET DEPLOYED
+
+Amar 2026-12-09, after the 12-08 13:40 long below VWAP: "add vwap check to trend entry ... in both index as well as
+future"; lots by the risk manager's score, "Option 2"; "Yes, prepare it".
+- **The VWAP check** ([pullback.py](pullback.py) `vwap_check`): the trigger candle must close beyond session VWAP on
+  BOTH the index and the near-month future, or the trade stands down:
+  - above both for a long, below both for a short;
+  - the stand-down reads, for example, `the 13:40 candle is not above VWAP on both: index 26008.90 vs VWAP 26028.50,
+    future 26180.00 vs VWAP 26182.65`;
+  - a candle without the fields RAISES, and an unknown value (None) stands down.
+- **Lots** ([record.py](record.py) `side_confidence`, `entry_lots`): from the risk manager's score for the side, read
+  on the trigger candle.
+  - +3 → 3 lots, 0..+2 → 2, below 0 → 1, then cut by `max_lots`.
+  - No score on the trigger candle, or no valid lots, RAISES in entry_exit: it cannot size the trade.
+- The entry message adds two lines:
+  - `VWAP   index X vs VWAP Y, future A vs VWAP B - above both`;
+  - `Lots   2 of 3 - confidence +2 -> 2 lots`, plus `, cut to 1 by the daily-loss room (1 allowed)` when the room
+    cuts it.
+- T1 sells all but the last lot (the rule since 12-02): 2 lots → 1 sold at T1; 1 lot → no T1 sale.
+- Unchanged: the setup, the gate, the entry price, stop, R, the T1 price, early protect and the exits.
+- Results, losses first: see the [risk-manager README](../risk-manager/README.md). On the live days it would have stood
+  down the 12-08 13:40 long.
+- Code `r5wmb68ywobWOTevO80nHhS3bWGvyEAZUzFwRlEv0Ws=` (7 modules; `handler`, `pullback`, `record` and `report` changed).
+  It deploys after risk-manager, because it needs the score's `lots`.
+
 ## Early protect: stop to entry or the nearest swing once the trade has moved — DEPLOYED 2026-12-05 15:35 IST
 
 **Deployed Sat 2026-12-05 15:35:14 IST** (Amar "Deploy now", market closed): code `wfjjQNt1ruiYE2dRR1GcG3ImQZGc2/N8Mf5b/pOrEyU=` (7 modules). **Rollback: version 7** = `TNPmQWKJ…` (the cut-lots code), or set `EARLY_PROTECT_K=off`. No env change (1.5 is the code default). First live run Mon 2026-12-07.

@@ -1,8 +1,8 @@
 """
 Trend positions through order-manager (P2b, Amar 2026-11-22 / 11-23). PURE.
 
-ENTRY (an alert, entry_exit): the candidate becomes an ENTRY - 3 lots at the trigger candle's close (the fill at the
-signal), stop_loss = the stop line (ORH / ORL), risk_pts = R, t1_target = entry + 2R - carrying the candidate text.
+ENTRY (an alert, entry_exit): the candidate becomes an ENTRY - the confidence score's lots (2026-12-09: +3 -> 3,
+0..+2 -> 2, below 0 -> 1; cut further by the daily-loss room) at the trigger candle's close (the fill at the signal), stop_loss = the stop line (ORH / ORL), risk_pts = R, t1_target = entry + 2R - carrying the candidate text.
 Outside entry_exit the same candidate is sent as REJECTED (its text headed REJECTED with the reason).
 
 EXIT MODE (a tick, the risk manager passes this playbook's open positions in `run`, so it reads no database): for
@@ -36,18 +36,40 @@ def _stamp(ts):
     return d.strftime("%Y-%m-%d %H:%M")
 
 
-def entry_lots(run):
-    """The lots of a new ENTRY (Amar 2026-12-02, "Cut lots"): this playbook's 3, cut to the risk manager's `max_lots`
-    (the lots the daily-loss room covers; None = the rule is off). Outside entry_exit nothing is entered and the
-    REJECTED record keeps the usual 3. entry_exit with 0 lots allowed breaks the risk manager's contract - RAISES."""
+def side_confidence(run, side, trigger_ts):
+    """The risk manager's confidence score for this side, read on the trigger candle: its dict with `at`, or None when
+    the run carries none for that candle. In entry_exit it SIZES the entry (2026-12-09), so there it must be there
+    and carry `lots` - else RAISES (a risk manager older than this code, or a score read on another candle)."""
+    conf = run.get("confidence")
+    if conf and int(conf["at"]) == int(trigger_ts):
+        out = dict(conf["long" if side == "LONG" else "short"], at=int(conf["at"]))
+    else:
+        out = None
+    if run["mode"] == "entry_exit":
+        if out is None:
+            raise RuntimeError(f"no confidence score on the trigger candle (run has {conf and conf.get('at')!r}, "
+                               f"trigger {trigger_ts}) - the entry's lots follow it")
+        if not isinstance(out.get("lots"), int) or isinstance(out.get("lots"), bool) or not 1 <= out["lots"] <= exits.LOTS:
+            raise RuntimeError(f"the confidence score carries no usable `lots` ({out.get('lots')!r}) - "
+                               f"risk-manager must be the 2026-12-09 code")
+    return out
+
+
+def entry_lots(run, side_conf=None):
+    """The lots of a new ENTRY. Since 2026-12-09 (Amar, "Option 2") the confidence score's: +3 -> 3, 0..+2 -> 2,
+    below 0 -> 1 (`side_conf["lots"]`, set by the risk manager) - and since 2026-12-02 ("Cut lots") never more than
+    the risk manager's `max_lots` (the lots the daily-loss room covers; None = that rule is off). Outside entry_exit
+    nothing is entered and the REJECTED record keeps the score's lots when there is a score, else the usual 3.
+    entry_exit with 0 lots allowed breaks the risk manager's contract - RAISES."""
     if "max_lots" not in run:
         raise RuntimeError("the risk manager's run carries no `max_lots` (run v2) - this code needs it")
+    base = exits.LOTS if side_conf is None else min(exits.LOTS, int(side_conf["lots"]))
     m = run["max_lots"]
     if run["mode"] != "entry_exit" or m is None:
-        return exits.LOTS
+        return base
     if not isinstance(m, int) or isinstance(m, bool) or m < 1:
         raise RuntimeError(f"entry_exit with max_lots {m!r} - the risk manager hands out exit_only when no lot fits")
-    return min(exits.LOTS, m)
+    return min(base, m)
 
 
 def opening_lots(row):

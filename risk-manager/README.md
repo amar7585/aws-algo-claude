@@ -60,6 +60,58 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
   (2026-12-02):** every block also carries `max_lots` (None = the rule is off), which the playbooks require - so
   `RUN_VERSION` is 2 here and in strategy-manager, and the four deploy together.
 
+## VWAP in the score, and the trend's lots by the score — BUILT 2026-12-09, NOT YET DEPLOYED
+
+Amar 2026-12-09: VWAP "in both index as well as future ... allocate it in confidance score as well"; lots "low agains
+the odd trade is 1 lot netral will have 2 full confidance will have 3 lots" ("Option 2"); "Yes, prepare it".
+- **The score** ([confidence.py](confidence.py)) gains a third part, VWAP:
+  - +1 when the newest close is beyond session VWAP on both the index and the future, on the side (above for a
+    long);
+  - −1 when it is against on both;
+  - 0 otherwise.
+
+  Score = structure + levels + VWAP, −3..+3. pattern-recorder computes the VWAPs.
+- **Lots by score, per side** (`lots_for`): +3 → 3 lots, 0..+2 → 2, below 0 → 1.
+  - The trend playbook opens that many, still cut by `max_lots` (the daily-loss room).
+  - The sweep keeps 3.
+- The score is no longer record only: it sizes the trend's entries. It still changes no mode, limit or exit.
+- **Fail loudly:** `score()` raises when the newest candle has no `vwap` / `fut_close` / `fut_vwap`, as from a
+  pattern-recorder older than this code. That stops the tick, so pattern-recorder deploys first.
+- The log line adds each side's lots and the four VWAP numbers:
+  `confidence long +1 (2 lots) short -2 (1 lots) (structure up, levels 2/3 / 0/3, index 26023.15 vwap 26031.23, future 26201.1 vwap 26180.62)`.
+
+**Measured, losses first** (Amar 12-09: "we need to focus on lossess not on profit how much wrong we can go profit is
+secondary"):
+- Method: a whole-chain replay of the real functions, tick by tick (`pattern-recorder/replay/out/vwap-2026-12-09/`
+  and `losses-2026-12-09/`, git-ignored).
+- Data: clean only, from 2026-11-01. The clean sessions are in option rupees; the live days are in index rupees,
+  because option prices exist for only two of them.
+
+| | max drawdown | worst day | losing days (sum) | worst trade | total |
+|---|---|---|---|---|---|
+| 18 clean sessions 11-02..11-27, deployed code | −11,816 | −7,255 | 7 (−23,413) | −8,851 | +70,507 |
+| the same, this change | −10,106 | −6,545 | 7 (−20,014) | −6,545 | +53,573 |
+| 7 live days 11-30..12-08, deployed code | −25,574 | −14,800 | 3 (−32,809) | −15,298 | −24,911 |
+| the same, this change | −7,468 | −6,266 | 3 (−12,292) | −6,116 | −7,137 |
+
+- Losses are smaller on both sets.
+- On the clean sessions the total is ₹16,933 less. Most of that is the score +2 trades (12 of them, +₹2,310 a trade)
+  cut from 3 lots to 2.
+- The VWAP check alone removed one clean-day trade (a winner). On the live days it removed the 12-08 13:40 long
+  (−₹15,298 on the index).
+- The samples are small (18 + 7 days): a worst day here is what happened, not a bound on what can happen.
+
+**To deploy:**
+- Code `9gCgIbkB+rYw2eXIZeLMwpJyrnz6B9Pr2stEz0NVVxY=` (8 modules; `handler`, `rules` and `confidence` changed).
+- It deploys after pattern-recorder and before strategy-trend-pullback.
+- The daily validation judges it in two places in `pattern-recorder/replay/out/validation-2026-11-30/` (git-ignored):
+  - section V (`vwap_check.py`): the live VWAPs against the stored candles, every trend entry and every VWAP
+    stand-down;
+  - section L (`lots_check.py`): the trend's lots by score.
+
+  `test_vwap_check.py` there checks the new code over 25 days, and 8 of 8 deliberate faults are caught.
+- On deploy, the record-only section below becomes history: the score's lots then size the trend.
+
 ## One trade at a time: only the holding playbook runs — DEPLOYED 2026-12-05 15:09 IST
 
 **Deployed Sat 2026-12-05 15:09:26 IST** (Amar "Deploy now", market closed), with the sweep at 15:09:28: code `rCP+lkWq7aUJIsMBa79yMORm9p+Z+euu2vZAbe4DE1c=`.

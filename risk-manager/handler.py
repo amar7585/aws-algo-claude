@@ -126,7 +126,8 @@ def decide(event, now, conn, send=None, dhan_factory=make_dhan):
     options = db.read_options(conn, [p["position_id"] for p in positions if p["status"] != rules.REFUSED])
     marks = option_marks(options, dhan_factory)
     a = rules.assess(positions, bars, control, options, marks)
-    # The trend confidence score (2026-12-01, RECORD ONLY): per side, at the newest candle; changes no mode.
+    # The trend confidence score (2026-12-01; VWAP and lots by score 2026-12-09): per side, at the newest candle.
+    # It changes no mode; the trend playbook sizes its entry with the side's `lots`.
     conf = confidence.score(bars, event.get("daily"), event.get("snapshot"))
     run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS, conf)
     payload = dict(event, run=run)
@@ -157,8 +158,10 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
         invoke_manager(payload)
         a = summary["assessment"]
         c = summary["confidence"]
-        conf_txt = (f" | confidence long {c['long']['score']:+d} short {c['short']['score']:+d} "
-                    f"(structure {c['long']['structure']}, levels {c['long']['levels']} / {c['short']['levels']})") if c else ""
+        conf_txt = (f" | confidence long {c['long']['score']:+d} ({c['long']['lots']} lots) short {c['short']['score']:+d} "
+                    f"({c['short']['lots']} lots) (structure {c['long']['structure']}, levels {c['long']['levels']} / "
+                    f"{c['short']['levels']}, index {c['long']['index_close']} vwap {c['long']['index_vwap']}, "
+                    f"future {c['long']['fut_close']} vwap {c['long']['fut_vwap']})") if c else ""
         lots_txt = f", room {a['room']:+,.0f} rupees max {a['max_lots']} lots" if a.get("max_lots") is not None else ""
         held = summary["holding"]
         held_txt = f", holding {', '.join(held)} - only the holder runs" if held else ""

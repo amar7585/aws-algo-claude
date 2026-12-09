@@ -25,6 +25,13 @@ THE RULES, all on the INDEX (the chart the levels are drawn on):
           line minus the buffer.
   inside  a trigger candle that has itself closed back inside the opening
           range stands down - its close already turned the trend off.
+  vwap    (Amar 2026-12-09, after the 12-08 13:40 long below VWAP: "add vwap
+          check to trend entry ... in both index as well as future") the
+          trigger candle must close beyond session VWAP on BOTH the index and
+          the near-month future - above both for a long, below both for a
+          short - or it stands down. pattern-recorder puts vwap / fut_close /
+          fut_vwap on every candle; candles without those fields RAISE, and an
+          unknown value (None) stands down - it cannot be confirmed.
   T1      the session extreme before the trigger candle; then stop to
           break-even on the remainder. None when the entry is already beyond it.
   T2      the remainder held to the 15:10 close.
@@ -120,11 +127,30 @@ def levels(bars, daily):
             "orh": max(float(b["high"]) for b in orb), "orl": min(float(b["low"]) for b in orb)}
 
 
+def vwap_check(bar, up):
+    """The VWAP entry check on the trigger candle (2026-12-09): its index close against the index's session VWAP and
+    the future's close against the future's session VWAP. ok = both strictly beyond, on the trade's side. RAISES when
+    the candle carries no VWAP fields (a pattern-recorder older than this code)."""
+    missing = [k for k in ("vwap", "fut_close", "fut_vwap") if k not in bar]
+    if missing:
+        raise RuntimeError(f"the trigger candle carries no {missing} - pattern-recorder must hand over the VWAPs "
+                           f"(2026-12-09)")
+    num = lambda x: None if x is None else float(x)  # noqa: E731
+    close, vwap, fut_close, fut_vwap = num(bar["close"]), num(bar["vwap"]), num(bar["fut_close"]), num(bar["fut_vwap"])
+    beyond = lambda c, v: c is not None and v is not None and (c > v if up else c < v)  # noqa: E731
+    word = "above" if up else "below"
+    p = lambda x: "-" if x is None else f"{x:.2f}"  # noqa: E731
+    text = (f"index {p(close)} vs VWAP {p(vwap)}, future {p(fut_close)} vs VWAP {p(fut_vwap)}")
+    return {"ok": beyond(close, vwap) and beyond(fut_close, fut_vwap), "word": word, "text": text,
+            "index_close": close, "index_vwap": vwap, "fut_close": fut_close, "fut_vwap": fut_vwap}
+
+
 def evaluate(detection, index_bars, daily):
     reasons = gate(detection)
     if reasons:
         return {"status": "stand_down", "reasons": reasons}
 
+    raw = {int(b["ts"]): b for b in index_bars}
     bars = sorted(({k: (int(v) if k == "ts" else float(v)) for k, v in b.items() if k in ("ts", "open", "high", "low", "close")}
                    for b in index_bars), key=lambda b: b["ts"])
     trigger_ts = int(detection["trigger_ts"])
@@ -150,6 +176,10 @@ def evaluate(detection, index_bars, daily):
         return {"status": "stand_down",
                 "reasons": [f"the {clock(trigger_ts)} candle closed {entry:.2f}, back inside the opening range "
                             f"({lv['orl']:.2f} - {lv['orh']:.2f}) - no trend there, so no trend trade"]}
+    vw = vwap_check(raw[trigger_ts], up)
+    if not vw["ok"]:
+        return {"status": "stand_down",
+                "reasons": [f"the {clock(trigger_ts)} candle is not {vw['word']} VWAP on both: {vw['text']}"]}
     nominal = off_line - sign * buffer
     risk = (entry - nominal) * sign
     prior = bars[:i]
@@ -176,4 +206,5 @@ def evaluate(detection, index_bars, daily):
         "t1": t1,
         "t1_room": t1_room,
         "rr": None if t1_room is None else t1_room / risk,
+        "vwap": vw,
     }

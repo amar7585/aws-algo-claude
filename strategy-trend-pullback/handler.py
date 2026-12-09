@@ -9,8 +9,10 @@ trail"). Reference session 2026-11-06 (Amar's PDH hold).
 
 TRIGGER. strategy-manager (context v4), asynchronously, on two kinds of run:
   * an ALERT on a day whose classifier day_trend is up or down (entry mode):
-    the candidate becomes an ENTRY through order-manager - 3 lots at the trigger
-    close, stop on the trend-off line, T1 = entry + 2R (2 of 3 lots sold there) -
+    the candidate (trigger close beyond VWAP on index and future, 2026-12-09)
+    becomes an ENTRY through order-manager - the confidence score's lots (+3 -> 3,
+    0..+2 -> 2, below 0 -> 1, cut further by the daily-loss room) at the trigger
+    close, stop on the trend-off line, T1 = entry + 2R (all but the last lot sold) -
     or, when the risk manager allows no entry, a REJECTED signal;
   * a TICK while it holds a position (exit mode): the risk manager passes its
     open positions in `run`, and the decided rule is re-derived over today's
@@ -52,6 +54,7 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 REQUIRED_DETECTION = ("day_trend", "family", "direction", "trigger_ts", "level")
+BAR_FIELDS = ("ts", "open", "high", "low", "close", "vwap", "fut_close", "fut_vwap")
 MODES = ("entry_exit", "exit_only", "force_exit")
 
 
@@ -77,8 +80,9 @@ def read_event(event):
     bars = event.get("index_bars")
     if not isinstance(bars, list) or not bars:
         raise RuntimeError("context carries no `index_bars` - pattern-recorder must hand over today's closed index candles")
-    bars = sorted(({k: (int(v) if k == "ts" else float(v)) for k, v in b.items() if k in ("ts", "open", "high", "low", "close")}
-                   for b in bars), key=lambda b: b["ts"])
+    # ts/open/high/low/close, and pattern-recorder's vwap/fut_close/fut_vwap (2026-12-09; None when unknown)
+    bars = sorted(({k: (int(v) if k == "ts" else (None if v is None else float(v))) for k, v in b.items()
+                    if k in BAR_FIELDS} for b in bars), key=lambda b: b["ts"])
     tick = event.get("source") == TICK_SOURCE
     if tick:
         if not isinstance(run.get("positions"), list):
@@ -120,18 +124,19 @@ def _entry(event, run, bars, detection):
         return {"status": "stand_down", "alert": label, "reasons": result["reasons"], "mode": run["mode"]}
     day = _session_start(trigger_ts)
     date = datetime.datetime.fromtimestamp(day + 19800, datetime.timezone.utc).date().isoformat()
-    lots = record.entry_lots(run)     # 3, or fewer when the daily-loss room is short (2026-12-02)
+    # The risk manager's confidence score (2026-12-01): this side's, read on the entry candle itself. order-manager
+    # stores it and shows it in the message. Since 2026-12-09 it also SIZES the entry (Amar, "Option 2": +3 -> 3
+    # lots, 0..+2 -> 2, below 0 -> 1) - so an entry with no score on its own candle cannot be sized and RAISES.
+    side_conf = record.side_confidence(run, result["side"], trigger_ts)
+    lots = record.entry_lots(run, side_conf)   # the score's lots, cut further when the daily-loss room is short
     # the early protect (2026-12-05): its distance at entry = EARLY_PROTECT_K x today's average 5-min range so far
     early_pts = (EARLY_PROTECT_K * sum(b["high"] - b["low"] for b in bars) / len(bars)) if EARLY_PROTECT_K else None
     text = render(result, detection, event["snapshot"], f"{date} {clock(trigger_ts)}", lots=lots, early_pts=early_pts,
-                  early_k=EARLY_PROTECT_K)
+                  early_k=EARLY_PROTECT_K, conf=side_conf, max_lots=run.get("max_lots"))
     sig = record.entry_signal(result, detection, event["instrument"], day, POSITION_PLAYBOOK, text, run["mode"],
                               run.get("why") or run.get("force") or "", lots=lots)
-    # The risk manager's confidence score (2026-12-01, RECORD ONLY): this side's, when it was read on the entry
-    # candle itself. order-manager stores it and shows it in the message; it changes nothing else.
-    conf = run.get("confidence")
-    if conf and int(conf["at"]) == trigger_ts:
-        sig["confidence"] = dict(conf["long" if result["side"] == "LONG" else "short"], at=int(conf["at"]))
+    if side_conf is not None:
+        sig["confidence"] = side_conf
     answers = []
     a = _send(sig, answers)
     return {"status": "candidate", "mode": run["mode"], "kind": sig["kind"], "result": a["result"], "sent": a.get("sent"),

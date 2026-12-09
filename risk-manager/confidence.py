@@ -1,5 +1,5 @@
 """
-The trend confidence score - RECORD ONLY. PURE.
+The trend confidence score - and, since 2026-12-09, the trend's lots. PURE.
 
 Amar 2026-11-30: market structure is a confirmation, never the decider; it gives a CONFIDENCE score for the trend,
 and later the lot size may follow it ("for now it is only fixed lot size"). The score lives here, in risk-manager,
@@ -8,7 +8,12 @@ confidence-score-2026-11-30/, git-ignored): of the five inputs measured, only st
 trades, so the score is built on those two ("Yes, structure base"); breadth, volume and the candle patterns are
 parked until the re-measure after 2026-12-11. Built record-only on 2026-12-01 ("build righ away"): the score is
 handed to every playbook in `run`, carried on each ENTRY, stored by order-manager and shown in the entry message.
-IT CHANGES NOTHING ELSE - no lot, no mode, no limit.
+
+2026-12-09 (Amar, after the 12-08 13:40 long below VWAP): "add vwap check to trend entry ... in both index as well
+as future use vwamp and allocate it in confidance score as well", then "change that based on confidance score ...
+low agains the odd trade is 1 lot netral will have 2 full confidance will have 3 lots" - "Option 2". So VWAP joins
+the score, and each side carries the LOTS its score gives. The trend playbook sizes its entry with them (still cut
+by the daily-loss room); the sweep keeps its 3 lots. Nothing else changes - no mode, no limit.
 
 Per side (long / short), at the newest closed candle of the run:
   structure  the agreed 28 Nov clear-swing walk on today's index 5-min candles (a swing counts only once price
@@ -19,12 +24,22 @@ Per side (long / short), at the newest closed candle of the run:
   levels     ORH, PDH and the call wall broken on the newest close (a short: ORL, PDL, the put wall). The wall is
              left out when the snapshot has none (before the first 15-min row). +1 all broken, 0 two of three,
              -1 fewer.
-  score      structure + levels (-2 .. +2).
+  vwap       the newest candle's index close against the index's session VWAP, and the future's close against the
+             future's session VWAP (pattern-recorder puts `vwap`, `fut_close`, `fut_vwap` on every candle). +1 when
+             both are on the side (above for a long, below for a short), -1 when both are against, 0 when they
+             split (or one is missing / exactly on its VWAP).
+  score      structure + levels + vwap (-3 .. +3).
+  lots       Option 2: +3 -> 3 lots (full confidence); 0 .. +2 -> 2 (neutral); -3 .. -1 -> 1 (against).
 
-Before the opening range is complete (three candles 09:15-09:25) there is no score (None).
+Before the opening range is complete (three candles 09:15-09:25) there is no score (None). Candles without the VWAP
+fields RAISE: they mean a pattern-recorder older than this code, and a score without its VWAP part would size wrong.
 """
 
 SWING_K = 1.0
+FULL_LOTS = 3          # score +3 (Amar 2026-12-09, "Option 2")
+NEUTRAL_LOTS = 2       # score 0 .. +2
+AGAINST_LOTS = 1       # score -3 .. -1
+VWAP_FIELDS = ("vwap", "fut_close", "fut_vwap")
 SESSION_OPEN_MINUTE = 9 * 60 + 15
 ORB_END_MINUTE = 9 * 60 + 30
 
@@ -74,16 +89,36 @@ def _num(x):
     return None if x is None else float(x)
 
 
+def lots_for(score_value):
+    """Option 2 (Amar 2026-12-09): +3 -> 3 lots, 0 .. +2 -> 2, below 0 -> 1."""
+    if score_value >= 3:
+        return FULL_LOTS
+    return NEUTRAL_LOTS if score_value >= 0 else AGAINST_LOTS
+
+
+def _vwap_side(close, vwap, up):
+    """+1 when `close` is on the side of `vwap` (above for a long), -1 against, 0 on it or unknown."""
+    if close is None or vwap is None or close == vwap:
+        return 0
+    return 1 if (close > vwap) == up else -1
+
+
 def score(bars, daily, snapshot):
     """{"at": newest candle ts, "long": {...}, "short": {...}} or None before the opening range is complete.
-    `bars` = today's closed index candles (dicts with ts/open/high/low/close), any order."""
-    bars = sorted(({"ts": int(b["ts"]), **{k: float(b[k]) for k in ("open", "high", "low", "close")}} for b in bars),
-                  key=lambda b: b["ts"])
+    `bars` = today's closed index candles (dicts with ts/open/high/low/close and pattern-recorder's
+    vwap/fut_close/fut_vwap), any order."""
+    raw = sorted(bars, key=lambda b: int(b["ts"]))
+    bars = [{"ts": int(b["ts"]), **{k: float(b[k]) for k in ("open", "high", "low", "close")}} for b in raw]
     orb = [b for b in bars if SESSION_OPEN_MINUTE <= _minute(b["ts"]) < ORB_END_MINUTE]
     if len(orb) != 3 or not bars or _minute(bars[-1]["ts"]) < ORB_END_MINUTE:
         return None
+    missing = [k for k in VWAP_FIELDS if k not in raw[-1]]
+    if missing:
+        raise ValueError(f"the newest index candle carries no {missing} - pattern-recorder must hand over the VWAPs "
+                         f"(2026-12-09) before this code can score")
     orh, orl = max(b["high"] for b in orb), min(b["low"] for b in orb)
     close = bars[-1]["close"]
+    idx_vwap, fut_close, fut_vwap = (_num(raw[-1][k]) for k in VWAP_FIELDS)
     state = structure_state(bars)
     daily = daily or {}
     snapshot = snapshot or {}
@@ -95,6 +130,11 @@ def score(bars, daily, snapshot):
         n = sum(1 for x in lv if (close > x if up else close < x))
         s_lv = 1 if n == len(lv) else (0 if (len(lv) == 3 and n == 2) else -1)
         s_st = 1 if state == ("up" if up else "down") else (-1 if state == ("down" if up else "up") else 0)
-        out[side] = {"score": s_st + s_lv, "structure": state, "s_structure": s_st, "levels": f"{n}/{len(lv)}",
-                     "s_levels": s_lv}
+        vi, vf = _vwap_side(close, idx_vwap, up), _vwap_side(fut_close, fut_vwap, up)
+        s_vw = 1 if (vi == 1 and vf == 1) else (-1 if (vi == -1 and vf == -1) else 0)
+        total = s_st + s_lv + s_vw
+        out[side] = {"score": total, "structure": state, "s_structure": s_st, "levels": f"{n}/{len(lv)}",
+                     "s_levels": s_lv, "vwap": f"{(vi == 1) + (vf == 1)}/2", "s_vwap": s_vw,
+                     "index_close": close, "index_vwap": idx_vwap, "fut_close": fut_close, "fut_vwap": fut_vwap,
+                     "lots": lots_for(total)}
     return out

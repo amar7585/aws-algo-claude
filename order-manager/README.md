@@ -29,6 +29,17 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
 | Status | **running.** P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); **the confidence score `S+ZcDcpZ…` since 2026-12-01 08:52:51 IST** (rollback version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
 
+## The confidence line, with VWAP — BUILT 2026-12-09, NOT YET DEPLOYED
+
+Message text only.
+- The opening message's confidence line drops `- record only, lots unchanged`, because the trend's lots follow the
+  score from this change (its own text says how many).
+- It adds the VWAP part: `confidence +2 (structure up, levels 2/3 broken, vwap 2/2 with the side)`.
+- Unchanged: the contract (v1) and the record. The stored `confidence` simply carries the score's new keys.
+- Code `/NbCNtDUdhxyG6kMPzro2LVcE6t6Ila2SJsWDxrAqaQ=` (8 modules; `handler` changed). It can deploy in any order with
+  the other three.
+- On deploy, the record-only example in the contract section below becomes history.
+
 ## The contract — `contract_version` 1
 
 ```json

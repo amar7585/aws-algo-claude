@@ -21,7 +21,7 @@ def _p(x):
     return "-" if x is None else f"{x:.2f}"
 
 
-def render(candidate, detection, snapshot, stamp, lots=3, early_pts=None, early_k=None):
+def render(candidate, detection, snapshot, stamp, lots=3, early_pts=None, early_k=None, conf=None, max_lots=None):
     c, d = candidate, detection
     up = c["side"] == "LONG"
     word = "below" if up else "above"
@@ -34,6 +34,7 @@ def render(candidate, detection, snapshot, stamp, lots=3, early_pts=None, early_
         f"Day trend {d['day_trend']} | hold at {_hold(c, d)} "
         f"({d['family']}{sub}, candle {clock(c['trigger_ts'])})",
         f"Entry  {_p(c['entry'])}  (index close of the {clock(c['trigger_ts'])} candle)",
+        f"VWAP   {c['vwap']['text']} - {c['vwap']['word']} both",
         f"Stop   exit on a 5-min close {word} {_p(c['off_line'])} ({why})",
         f"       nominal {_p(c['stop_nominal'])}, risk {c['risk']:.0f} pts",
     ]
@@ -41,8 +42,13 @@ def render(candidate, detection, snapshot, stamp, lots=3, early_pts=None, early_
     # +1R, then the trail on the previous candle - replacing the session-extreme T1 and break-even.
     sg = 1 if up else -1
     t1 = c["entry"] + sg * 2.0 * c["risk"]
-    # Lots cut by the daily-loss room (Amar 2026-12-02, "Cut lots"): T1 sells all but the last lot; 1 lot sells none.
-    if lots < 3:
+    # Lots by the confidence score (Amar 2026-12-09, "Option 2": +3 -> 3, 0..+2 -> 2, below 0 -> 1), cut further by
+    # the daily-loss room (2026-12-02, "Cut lots"): T1 sells all but the last lot; 1 lot sells none.
+    if conf is not None:
+        n = int(conf["lots"])
+        lines.append(f"Lots   {lots} of 3 - confidence {int(conf['score']):+d} -> {n} lot{'s' if n > 1 else ''}"
+                     + (f", cut to {lots} by the daily-loss room ({max_lots} allowed)" if lots < n else ""))
+    elif lots < 3:
         lines.append(f"Lots   {lots} of 3 - cut by the daily-loss room (the risk manager)")
     lines.append(f"T1     {_p(t1)} (entry + 2R) -> " + (f"sell {lots - 1} of {lots} lots" if lots > 1 else "no sale (1 lot)"))
     who = "the last lot" if lots > 1 else "the lot"

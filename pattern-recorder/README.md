@@ -11,6 +11,25 @@ handed to **the manager, once each** (`risk-manager` since P2b). With `ALERTS_EN
 unset it runs in **shadow**: it decides the alerts and logs them as `WOULD DISPATCH`, and
 hands nothing over. **Nothing goes to Telegram since 2026-11-23** (next section).
 
+## VWAP on every handed-over candle — BUILT 2026-12-09, NOT YET DEPLOYED
+
+Amar 2026-12-09, after the 12-08 13:40 trend long was taken below VWAP: "add vwap check to trend entry ... in both
+index as well as future use vwamp and allocate it in confidance score as well".
+- Every index candle handed to the manager (alert and tick payloads) also carries `vwap` (the index's session VWAP
+  through that candle), `fut_close` and `fut_vwap` (the near-month future's close on that candle and its session VWAP
+  through it): [dispatch.py](dispatch.py) `bars_with_vwap`.
+- Session VWAP = the sum of (high + low + close) / 3 × volume over today's closed 5-min candles from 09:15, over their
+  volume, rounded to 2 decimals; None while the volume is 0. The index candles carry volume.
+- Computed once here, so the trend playbook's entry check and the risk manager's score read the same numbers. About
+  8 numbers a candle; the payload stays a few KB.
+- Unchanged: detection, the alert rule, the stored events.
+- Code `K+UvjoKqaX90/ONCqTAKWdcyp0VOMqCd3j1eaW+UCEw=` (10 modules; `handler` and `dispatch` changed). **It deploys
+  first:** the new risk-manager raises on a candle without these fields, and the deployed risk-manager and playbooks
+  ignore the extra fields.
+- Tested in a whole-chain replay of the four changed functions on the 18 clean sessions (11-02..11-27) and the 7 live
+  days 11-30..12-08, with 0 errors (`replay/out/vwap-2026-12-09/`, git-ignored). The results are in the
+  [risk-manager README](../risk-manager/README.md).
+
 ## Since 2026-11-23: no Telegram - the raw alerts are off the phone
 
 Amar 2026-11-23, after choosing "P2 (all off)": *"remove completely those messages from
