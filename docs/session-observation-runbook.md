@@ -56,10 +56,13 @@ runs **09:45 → 15:25** (24/day, post-retime); candles are 5-min.
 `session_observations` columns: `security_id, instrument_type, event_ts,
 nearest_snapshot_ts, pattern_type, price_at_event, resolved_ts, resolved_price,
 forward_return_pct, outcome, signal_agreement, notes, created_at, alert_ts, entry_ts,
-entry_price`. PK `(security_id, instrument_type, event_ts, pattern_type)`. `outcome IN
-(reversal|continuation|no_signal)`. `signal_agreement IN (confirmed|contradicted|no_data)`
-or NULL. `entry_ts >= alert_ts` when both are set (added 2026-11-14,
-`migrations/2026-11-14-session-observations-marking.sql`).
+entry_price, marked_direction, marked_entry_ts, marked_entry_price, marked_stop_price,
+marked_target_price, marked_result, marked_labels`. PK `(security_id, instrument_type, event_ts,
+pattern_type)`. `outcome IN (reversal|continuation|no_signal)`. `signal_agreement IN
+(confirmed|contradicted|no_data)` or NULL. `entry_ts >= alert_ts` when both are set (added
+2026-11-14, `migrations/2026-11-14-session-observations-marking.sql`). The `marked_*` columns
+(added 2026-12-09, `migrations/2026-12-09-session-observations-marked.sql`) hold Amar's own chart
+marks - see "Amar's chart marks" below.
 
 ## Pull queries (replace `DATE`, e.g. `2026-09-22`; `<FUT_ID>` from query 1)
 
@@ -153,12 +156,55 @@ deferral): **annotate the nearest level + distance** in the note, don't hard-dro
     `entry_price`, or the trend playbook candidate's trigger candle and its index close. The
     one-day validation report (sections D–F) lists both.
   - NULL when the machine recorded / entered nothing — say so in `notes`; the miss is the finding.
-  - Amar's own chart levels (his box: entry, stop, target) go in `notes`, for reference only.
+  - Amar's own chart marks (his box: entry, stop, target, and every label) go in the `marked_*`
+    columns - see "Amar's chart marks" below - not in these three.
   - Rows 12–16 (2026-11-16 → 11-19) hold Amar's own marks, from before this change; row 17
     (2026-11-20) on holds the machine's.
 - `notes` — the full two-clock read, levels + distances, raw numbers, any live
   pattern-detector cross-check, where the machine's alert / entry came from and how it compares
   with Amar's chart, and the sweep register (query 3).
+
+## Amar's chart marks (since 2026-12-09)
+
+Amar, 2026-12-09: the system is to be aligned with **his labelled trades**. The checks that pick
+a trade out (OI and volume first) are found from his marks - the winners and the trades he marks
+as failed - and the machine should then enter near his entry, not exactly on it. So every mark on
+the day's screenshot is logged, not only the pattern.
+
+- **Read every mark on the screenshot** before writing the row:
+  - each trade box: long / short, entry, stop, target, from the axis labels (say "approximate"
+    in `notes` where a label is missing or hidden in a stack of labels);
+  - arrows and text on candles (alert candle, entry, exit, fail, ...), zones (alert zone), lines
+    (15-min high / low, PDH / PDL, liquidity, support, psychological level), free-text notes;
+  - the indicator legend (VWAP, MAs, EMA) only when it belongs to that day: the legend shows
+    the newest bar, so an older day scrolled into view shows the newer day's values.
+- **One row per trade box - winners AND failed trades.** A failed trade is a negative case: the
+  checks must stay off it. Amar marks failed trades himself.
+- **The columns:**
+  - `marked_direction` - `long` | `short`;
+  - `marked_entry_ts` - the 5-min candle his entry price trades in, where his box starts
+    (START epoch);
+  - `marked_entry_price` / `marked_stop_price` / `marked_target_price` - his box; the table
+    refuses a stop or a target on the wrong side of the entry;
+  - `marked_result` - `success` | `failed`, his label. When he has written none, read his box
+    against the index candles (which edge traded first, up to the 15:10 candle) and say so in
+    `notes`;
+  - `marked_labels` - every other mark, a JSON array of `{label, kind, ts | from_ts + to_ts,
+    price | low + high}`; `kind` is `candle | zone | line | exit | indicator | note`; candles as
+    START epochs; `"approx": true` where the price is read off the axis between labels.
+  - End `notes` with a `MARKED COLUMNS` line naming the source (the screenshot, or the notes).
+- A chart with lines but no trade box still gets its row; the box columns stay NULL.
+- **Identification check, every session.** Once the identification checks exist (being measured
+  from the logged rows since 2026-12-09), report for the day:
+  - did they pick out each of Amar's winning trades, and how near his entry (points, candles);
+  - did they stay off his failed trades;
+  - what else they fired on, and what those trades did (losses first).
+
+  Until then, write in `notes` the OI and volume state at his entry candle and the 2-3 candles
+  before it: the future's 5-min volume against the same clock candle's normal, the 5-min futures
+  OI change (`algo.fno_5m_snapshot.fut_bar_oi_change`), the 15-min OI label and PCR, VWAP, and the
+  distance to the nearest level.
+- Report to Amar in short, simple lists.
 
 ## Pattern vocabulary logged so far
 
@@ -199,17 +245,23 @@ Response arrays: `open/high/low/close/volume/timestamp/open_interest`; timestamp
 
 ## Workflow for a session
 
-1. Amar attaches the chart and says which trade(s)/pattern(s) he saw.
+1. Amar attaches the chart and says which trade(s)/pattern(s) he saw - winners and failed ones.
+   Read every mark on it ("Amar's chart marks").
 2. Confirm the Neon project id; run queries 1 & 2 for today; confirm the active `fut_security_id`.
 3. Two-clock read + level proximity for each pattern.
 4. Cross-check the live pattern-detector's decision if useful, and, once pattern-recorder is
    live, what v2 recorded around the event: `algo.pattern_events` for that day,
    `trigger_ts` within ~15 min of `event_ts`. Run query 3, and take the machine's alert / entry
    from the sweep register or the trend playbook's candidate.
-5. **Propose** the `session_observations` row(s), values filled, and **surface the judgment calls**
-   (pattern_type name, entry/event candle, resolution point, signal_agreement, and which machine
-   record the alert / entry values came from).
-6. On Amar's OK, INSERT; then update the memory note `pattern-detector-futures-oi-design` with
+5. Identification check ("Amar's chart marks"): did the checks pick out his trades, near his
+   entry, and stay off his failed ones.
+6. **Check every number** in the draft against the data (candles, OI, register) **before**
+   asking - not after the INSERT.
+7. **Propose** the `session_observations` row(s), values filled (the `marked_*` columns too), and
+   **surface the judgment calls** (pattern_type name, entry/event candle, resolution point,
+   signal_agreement, `marked_result` when Amar wrote none, and which machine record the alert /
+   entry values came from).
+8. On Amar's OK, INSERT; then update the memory note `pattern-detector-futures-oi-design` with
    the session's result and the new row count.
 
 ## State so far
@@ -224,7 +276,11 @@ Response arrays: `open/high/low/close/volume/timestamp/open_interest`; timestamp
 - verified against Dhan REST where noted;
 - the first 3 carry no `alert_ts` / `entry_ts` / `entry_price` (the columns were added
   2026-11-14; nothing was backfilled); rows 4–8 carry Amar's own marks; rows 9–16 carry the
-  machine's values (rows 10, 13, 15 and 16 have a NULL entry: the machine missed them).
+  machine's values (rows 10, 13, 15 and 16 have a NULL entry: the machine missed them);
+- the `marked_*` columns were backfilled on all 16 rows on 2026-12-09 from Amar's screenshots and the
+  rows' notes: 15 trade boxes (11-04 has lines only), `marked_result` 13 success / 2 failed (row 2, the
+  11-13 09:55 sweep short, stop first; row 12, the 11-26 11:35 retest long, stop first), read from
+  his boxes against the candles; each row's notes end with a `MARKED COLUMNS` line naming its source.
 
 Standing plan: keep hand-logging each session until the rules are clear enough to automate.
 - The detector is deployed log-only.

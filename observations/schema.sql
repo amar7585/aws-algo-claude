@@ -79,6 +79,18 @@ CREATE TABLE IF NOT EXISTS algo.session_observations (
     entry_ts                 bigint,             -- the playbook's entry candle
     entry_price              numeric,            -- the playbook's entry price
 
+    -- Amar's own chart marks (added 2026-12-09,
+    -- migrations/2026-12-09-session-observations-marked.sql): his trade box and
+    -- every other label on the day's screenshot, winners and failed trades alike,
+    -- so his labelled trades can be measured directly. Candles are START epochs.
+    marked_direction         text,               -- 'long' | 'short'
+    marked_entry_ts          bigint,             -- the candle his entry sits in (where his box starts)
+    marked_entry_price       numeric,
+    marked_stop_price        numeric,
+    marked_target_price      numeric,
+    marked_result            text,               -- 'success' | 'failed' - his label
+    marked_labels            jsonb,              -- array of {label, kind, ts | from_ts+to_ts, price | low+high}
+
     PRIMARY KEY (security_id, instrument_type, event_ts, pattern_type),
     FOREIGN KEY (security_id, instrument_type)
         REFERENCES algo.instrument_master (security_id, instrument_type),
@@ -87,7 +99,21 @@ CREATE TABLE IF NOT EXISTS algo.session_observations (
     CONSTRAINT session_observations_agreement
         CHECK (signal_agreement IS NULL OR signal_agreement IN ('confirmed', 'contradicted', 'no_data')),
     CONSTRAINT session_observations_alert_before_entry
-        CHECK (alert_ts IS NULL OR entry_ts IS NULL OR entry_ts >= alert_ts)
+        CHECK (alert_ts IS NULL OR entry_ts IS NULL OR entry_ts >= alert_ts),
+    CONSTRAINT session_observations_marked_direction
+        CHECK (marked_direction IS NULL OR marked_direction IN ('long', 'short')),
+    CONSTRAINT session_observations_marked_result
+        CHECK (marked_result IS NULL OR marked_result IN ('success', 'failed')),
+    CONSTRAINT session_observations_marked_sides
+        CHECK (marked_direction IS NULL OR marked_entry_price IS NULL OR (
+            (marked_stop_price IS NULL OR CASE marked_direction
+                WHEN 'short' THEN marked_stop_price > marked_entry_price
+                ELSE marked_stop_price < marked_entry_price END)
+            AND (marked_target_price IS NULL OR CASE marked_direction
+                WHEN 'short' THEN marked_target_price < marked_entry_price
+                ELSE marked_target_price > marked_entry_price END))),
+    CONSTRAINT session_observations_marked_labels_array
+        CHECK (marked_labels IS NULL OR jsonb_typeof(marked_labels) = 'array')
 );
 
 COMMIT;
