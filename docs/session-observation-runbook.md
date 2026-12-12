@@ -266,24 +266,30 @@ Response arrays: `open/high/low/close/volume/timestamp/open_interest`; timestamp
 
 ## State so far
 
-`session_observations` has **17 rows**, all NIFTY INDEX, counted 2026-12-10:
+`session_observations` has **19 rows**, all NIFTY INDEX, counted 2026-12-12:
 - 1× 2026-11-04, 2× 2026-11-13, 2× 2026-11-16, 1× 2026-11-17, 1× 2026-11-18, 1× 2026-11-19,
   1× 2026-11-20, 1× 2026-11-23, 1× 2026-11-25, 2× 2026-11-26, 1× 2026-11-27, 2× 2026-12-09,
-  1× 2026-12-10;
+  1× 2026-12-10, 2× 2026-12-11;
 - the 8 rows before 2026-11-01 (4× 09-17, 2× 09-18, 1× 09-21, 1× 10-30) were **deleted 2026-12-09** on Amar's
   word under the clean-data rule (validate only on sessions from 2026-11-01). They were judged on 15-min data
   only (except 10-30), with no stored day trend and no machine values. Row numbers below and in older notes
   counted them: old row N = row N-8 now;
 - verified against Dhan REST where noted;
 - the first 3 carry no `alert_ts` / `entry_ts` / `entry_price` (the columns were added
-  2026-11-14; nothing was backfilled); rows 4–8 carry Amar's own marks; rows 9–17 carry the
-  machine's values (rows 10, 13, 15 and 16 have a NULL entry: the machine missed them);
+  2026-11-14; nothing was backfilled); rows 4–8 carry Amar's own marks; rows 9–19 carry the
+  machine's values (rows 10, 13, 15 and 16 have a NULL entry: the machine missed them; row 18's NULL
+  entry is a failed trade the machine stayed out of);
 - the `marked_*` columns were backfilled on all 16 rows on 2026-12-09 from Amar's screenshots and the
   rows' notes: 15 trade boxes (11-04 has lines only), `marked_result` 13 success / 2 failed (row 2, the
   11-13 09:55 sweep short, stop first; row 12, the 11-26 11:35 retest long, stop first), read from
   his boxes against the candles; each row's notes end with a `MARKED COLUMNS` line naming its source;
 - row 17 (2026-12-10 `orb_breakout` short) is the first logged with its `marked_*` columns filled at
-  insert; the trend playbook entered it one candle after Amar.
+  insert; the trend playbook entered it one candle after Amar;
+- rows 18–19 (2026-12-11): row 18 is a short on a failed retest back under the 15-min high that hit
+  its stop first; no playbook shorts a fade back inside the range on a no-trend tick, so the machine
+  stayed out. Row 19 is an `orb_breakout` long that reached its 1:2 target; the trend playbook was
+  already long from 6 candles (30 min) earlier. Across rows 2–19 `marked_result` is now 15 success /
+  3 failed (rows 2, 12 and 18).
 
 Standing plan: keep hand-logging each session until the rules are clear enough to automate.
 - The detector is deployed log-only.
