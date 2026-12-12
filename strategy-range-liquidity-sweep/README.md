@@ -19,6 +19,13 @@ targets and risk-reward.
 | Writes | `algo.playbook_alerts` — the alert register, **only when `REGISTER_ENABLED=on`** — **on since 2026-11-14 22:01 IST** (CodeSha256 `6+z2tBAr…` since 2026-11-22 22:16 IST (P2a: every entered trade also recorded in `algo.position_master` through `order-manager`; `ORDER_MANAGER_FUNCTION=order-manager`; version 11 = `VwA8XnWp…`, the rollback); before it `VwA8XnWp…`, 2026-11-22 15:44 IST (2 of 3 lots booked at T1, the range midpoint); before it `TRtj+AW8…`, 2026-11-21 10:38 IST (session high / low pools removed), and `VGiH4SNG…`, 2026-11-20 22:48 IST (out at 15:15, before the closing auction), and `HVmgAGjN…`, bias removed 2026-11-19 20:49, and `yZ30IM0U…`, one rule set, 2026-11-19 20:37; versions kept: 10 = `TRtj+AW8…` (main c6ab155, published 2026-11-22 before T1 was added), 9 = `VGiH4SNG…` (main edbb47e, published 2026-11-21 before the session pools were removed), 8 = `HVmgAGjN…` (main 5eb3ed1), 7 = `RaMJeVy2…` (Amar's within-levels gate) - versions 1-6 deleted 2026-11-19). Otherwise nothing: its log and its Telegram messages are its output |
 | Secrets | `/algo/neon/connection` |
 
+## One open trade per playbook — since 2026-12-12 19:39 IST (a risk-manager change; no code change here)
+
+Since the risk-manager's 2026-12-12 deploy this playbook **runs on every tick even while the trend holds a trade**,
+and may open its own beside it. `holding` is True only while THIS playbook holds a trade (or watches for its
+re-entry), so an idea of its own is skipped only then. The section below is history for the routing; never opening
+late still stands.
+
 ## One trade at a time; never opens late — DEPLOYED 2026-12-05 15:09:28 IST
 
 Code `e4aCxyFTF0wGaMpe1o8fVbprlP+7x4zBnnPSu80c424=` (13 modules), rollback version 16 = `LEjjCOfb…` - together with

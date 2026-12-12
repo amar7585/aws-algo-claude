@@ -14,15 +14,19 @@ entry and exit strategies (stop, target, exit conditions) and close their own po
                  their live marks, against daily_loss_limit_rupees - it replaced the point-lot check. A breach =
                  force_exit("DAILY LOSS EXIT") and no new trade for the rest of the day
   modes          entry_exit | exit_only (with why) | force_exit (with the reason; no entries either)
-  one trade      ONLY THE PLAYBOOK HOLDING A TRADE RUNS (Amar 2026-12-03: "it should run only playbook which has
-                 entered into trade"). While any position is OPEN - or a sweep is WATCHING for its one re-entry -
-                 no other playbook is invoked, the holder is invoked on ticks only, to manage its own trade, and
-                 its block says `holding: true`: an idea of its own with no position is skipped (no row, no
-                 message). New trades open only when the book is flat. The limits above still apply on top.
+  one trade      ONE OPEN TRADE PER PLAYBOOK (Amar 2026-12-12: "yes measure one open trade per playbook" ->
+                 "we are going to implement that" -> "ok then go ahead"; it replaced the 2026-12-03 rule "only the
+                 playbook holding a trade runs"). A playbook with a position OPEN - or a sweep WATCHING for its one
+                 re-entry - manages that trade and opens no other: an alert playbook is not invoked on an alert
+                 while it holds, and a holder's block says `holding: true`, so an idea of its own with no position
+                 is skipped (no row, no message). The OTHER playbook still runs and may open its own trade - so the
+                 trend and the sweep can each hold one at the same time, never two of one playbook. The limits above
+                 still apply on top, to all of today's trades together.
 
-A TICK playbook (the sweep) gets a mode on every tick. An ALERT playbook (trend) gets a mode on its alert,
-and on a tick only while it holds a position - then never entry_exit (it enters only on alerts), and with
-its position rows, so it needs no database. Every block carries `holding` (False while the book is flat).
+A TICK playbook (the sweep) gets a mode on every tick. An ALERT playbook (trend) gets a mode on its alert
+(unless it holds a trade), and on a tick only while it holds a position - then never entry_exit (it enters only
+on alerts), and with its position rows, so it needs no database. Every block carries `holding` (True only when
+THAT playbook holds a trade).
 """
 
 import datetime
@@ -134,9 +138,10 @@ def _rows(positions, playbook, newest_ts):
 
 
 def holders(positions, known):
-    """The playbooks holding a trade (Amar 2026-12-03): a position OPEN, or a sweep WATCHING for its one re-entry.
-    Read from ALL of today's live rows - a late or retried older tick must not see a flat book while a newer trade is
-    open. A holder this function cannot route RAISES: with it the book is not flat, and no playbook could follow it."""
+    """The playbooks holding a trade (2026-12-03; per playbook since 2026-12-12): a position OPEN, or a sweep WATCHING
+    for its one re-entry. Read from ALL of today's live rows - a late or retried older tick must not see a playbook as
+    flat while a newer trade of its own is open. A holder this function cannot route RAISES: no playbook could follow
+    its trade."""
     held = sorted({p["playbook"] for p in positions if p["status"] in (OPEN, WATCHING)})
     unknown = [fn for fn in held if fn not in known]
     if unknown:
@@ -152,8 +157,10 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
     on that candle, and the trend playbook sizes that entry with the side's lots (still cut to `max_lots`). It
     changes no mode.
 
-    ONLY THE HOLDER RUNS (2026-12-03): while holders() is not empty, only they are in the block - on ticks only, an
-    alert invokes no playbook - each with `holding: true`."""
+    ONE OPEN TRADE PER PLAYBOOK (2026-12-12, replacing 2026-12-03's "only the holder runs"): a tick playbook is in
+    the block on every tick; an alert playbook on an alert only while it holds nothing, and on a tick only while it
+    holds a position. `holding` is True for a playbook in holders() - it manages its own trade and opens no other -
+    and False for the rest, which may open one of their own."""
     if a["force"]:
         base = {"mode": FORCE_EXIT, "force": a["force"], "why": "; ".join(a["why"]) or a["force"]}
     elif a["why"]:
@@ -164,20 +171,20 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
     playbooks = {}
     newest = a["newest_ts"]
     if source == TICK_SOURCE:
-        for fn in tick_playbooks:
-            if held and fn not in held:
-                continue
+        for fn in tick_playbooks:                       # every tick: its own trade, or a new one when it holds none
             playbooks[fn] = dict(base, positions=_rows(positions, fn, newest))
         for fn in alert_playbooks:
             mine = _rows(positions, fn, newest)
             if mine:   # an alert playbook follows its positions on a tick; it never enters on one
                 m = base if base["mode"] == FORCE_EXIT else {"mode": EXIT_ONLY, "force": None, "why": base["why"] or "exit mode"}
                 playbooks[fn] = dict(m, positions=mine)
-    elif not held:
+    else:
         for fn in alert_playbooks:
+            if fn in held:                              # 2026-12-12: it holds a trade - no second one of its own
+                continue
             playbooks[fn] = dict(base, positions=_rows(positions, fn, newest))
     for fn in playbooks:
-        playbooks[fn]["holding"] = bool(held)           # 2026-12-03: an idea of its own with no position is skipped
+        playbooks[fn]["holding"] = fn in held           # 2026-12-12: per playbook - its own idea with no position is skipped
         playbooks[fn]["confidence"] = confidence
         playbooks[fn]["max_lots"] = a["max_lots"]       # run v2 (2026-12-02): None = the lots-by-room rule is off
     return {"version": RUN_VERSION, "kill_switch": False, "assessment": a, "holding": held, "playbooks": playbooks}

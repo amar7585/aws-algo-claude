@@ -565,10 +565,17 @@ limit + the day's option result; `max_lots` = room // ₹2,392 (`risk_control.lo
 playbook's ENTRY / RE-ENTRY takes min(3, `max_lots`) lots and T1 then sells all but the last; 0 = every playbook
 exit-only. The DAILY LOSS EXIT at the limit is unchanged.
 
-**Since 2026-12-05 15:09 IST: one trade at a time.** While any position is OPEN - or a sweep is WATCHING for its one
-re-entry - the risk manager puts only the holding playbook in `run`, on ticks only (an alert then invokes no
+**2026-12-05 15:09 to 2026-12-12 19:39 IST: one trade at a time.** While any position is OPEN - or a sweep is WATCHING
+for its one re-entry - the risk manager puts only the holding playbook in `run`, on ticks only (an alert then invokes no
 playbook), with `holding: true`. No new trade opens anywhere until the book is flat; the sweep never opens or rejects
 an idea on a later tick than its own entry candle.
+
+**Since 2026-12-12 19:39 IST: one open trade per playbook** (it replaced the rule above). A playbook holding a
+position - or a sweep WATCHING for its one re-entry - manages that trade and opens no other (`holding: true` in its own
+block; the trend is not invoked on an alert while it holds). The other playbook still runs - the sweep on every tick,
+the trend on its alerts - with `holding: false`, and may open its own trade, so a trend trade and a sweep trade can be
+open together; the limits (₹20,000, lots by room, 15:00, the 15:15 time exit, the kill switch) cover both. The sweep
+still never opens or rejects an idea late.
 
 **Since 2026-12-05 15:35 IST, the trend's early protect.** Before +1R, once a trend trade has moved 1.5 x the day's average
 5-min candle its way, its stop moves to entry, then to any newer clear swing nearer to price (stop moves through

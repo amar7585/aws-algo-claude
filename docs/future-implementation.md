@@ -329,7 +329,17 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 
 **Measured** (91 sessions, the 1 ITM option, vs the cut-lots rule): **-₹109,994** [-214k, -15k], 54 entries skipped (26 won, 23 lost); worst day -18.4k -> -10.9k; max drawdown -31.2k -> -25.8k. Amar accepted the cost. Live days replayed 11-25..12-03: changed 11-25, 11-27 (4 of 6), 12-01 (13:45), 12-03 (12:25).
 
-**Deployed Sat 2026-12-05 15:09 IST:** risk-manager `rCP+lkWq…` + sweep `e4aCxyFT…` (rollback versions 4 / 16 together); no migration, no control row. Runner section H. First live run Mon 2026-12-07.
+**Deployed Sat 2026-12-05 15:09 IST:** risk-manager `rCP+lkWq…` + sweep `e4aCxyFT…` (rollback versions 4 / 16 together); no migration, no control row. Runner section H. First live run Mon 2026-12-07. **Replaced 2026-12-12 by one open trade per playbook (below).**
+
+### One open trade per playbook (deployed 2026-12-12)
+
+**Why:** Amar 2026-12-12: "some time both entries are valid and because of open trade we cannot enter in another playbook and it hit sl for open position and we left out with loss" -> "yes measure one open trade per playbook" (not the switch - closing the open trade when the other playbook fires) -> "we are going to implement that" -> "ok then go ahead".
+
+**The rule:** each playbook has its own slot. A playbook with a position OPEN (or a sweep WATCHING for its one re-entry) manages it and opens no other - the trend never stacks trend trades, so the 12-03 case stays blocked. The other playbook still runs and may open its own, so a trend trade and a sweep trade can be open together (in practice on opposite sides of the same level). Neither closes the other's trade. The limits cover both together; the second trade's lots do not set aside the first trade's distance to its stop - the ₹20,000 DAILY LOSS EXIT closes both.
+
+**Measured** (whole chain, 18 clean sessions + 10 live days): only 11-25 changes - the trend's 10:25 long, blocked under the old rule only because the sweep was watching, +₹12,532 on the option; the live days identical (the sweep found no setup while the trend held). Clean: worst day -6,545 -> -3,766, drawdown -10,106 -> -3,766, losing days 7 -> 6. No replayed session had both open at once; that case was tested directly (risk-manager README).
+
+**Deployed Sat 2026-12-12 19:39 IST:** risk-manager `kLkaNbe5…` only (rollback version 6 = `9gCgIbkB…`); no migration, no control row, the run block still v2. Runner section H judges it per playbook. First live run Mon 2026-12-14.
 
 ### The trend's early protect (deployed 2026-12-05)
 

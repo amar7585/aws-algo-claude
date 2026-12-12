@@ -21,6 +21,9 @@ trend's lots** (section below): code `9gCgIbkB…`, rollback version 5 = `rCP+lk
 section below): a new entry takes only the lots the room left under the ₹20,000 limit covers; run block v2. Code
 `zQs9B+QN…`, rollback version 3 = `xPSb//xD…` (all four functions back together).
 
+**One open trade per playbook — DEPLOYED 2026-12-12 19:39:18 IST** (Amar: "we are going to implement that", "ok then
+go ahead"; section below): it replaced one trade at a time. Code `kLkaNbe5…`, rollback version 6 = `9gCgIbkB…`.
+
 ```
 pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Event, + run)--> strategy-manager --> playbooks
 ```
@@ -28,7 +31,7 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`) |
+| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`); **live now: `kLkaNbe5…` since 2026-12-12 19:39:18 IST** (rollback version 6 = `9gCgIbkB…`) |
 | Reads | `algo.risk_control` (row in force), `algo.position_master` (today, all playbooks), `algo.trading_holiday`, and since 2026-11-28 `algo.option_paper_position` (today) — read-only; one batched Dhan quote while an option is open (a data read) |
 | Writes | nothing. Kill-switch closes go through `order-manager` |
 | Invokes | `strategy-manager` (Event), `order-manager` (sync, kill-switch closes only) |
@@ -59,7 +62,61 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
   tick only while they hold a position **entered on or before the tick's newest candle**, never `entry_exit`.
   Since 2026-12-01 every playbook's block also carries `confidence` (below); that key is optional. **Run v2
   (2026-12-02):** every block also carries `max_lots` (None = the rule is off), which the playbooks require - so
-  `RUN_VERSION` is 2 here and in strategy-manager, and the four deploy together.
+  `RUN_VERSION` is 2 here and in strategy-manager, and the four deploy together. Since 2026-12-12 each block's
+  `holding` is that playbook's own (one open trade per playbook, below).
+
+## One open trade per playbook — DEPLOYED 2026-12-12 19:39 IST
+
+**Deployed Sat 2026-12-12 19:39:18 IST** (Amar "ok then go ahead", market closed): code
+`kLkaNbe5/U15pZz6YMMgQEu3zq06bIvbyBWYyCLI9rE=` (8 modules; `rules.py` + `handler.py` changed). **Rollback: version 6**
+= `9gCgIbkB…` (this function alone). No env change, no migration, no control row; the run block stays v2, so
+strategy-manager and both playbooks are unchanged. First live run Mon 2026-12-14.
+
+**Why (Amar 2026-12-12):** "some time both entries are valid and because of open trade we cannot enter in another
+playbook and it hit sl for open position and we left out with loss" -> "yes measure one open trade per playbook" ->
+"we are going to implement that ... think like trader not statistical facts" -> "ok then go ahead". The switch (close
+the open trade when the other playbook fires) was offered and not chosen.
+
+**The rule** ([rules.py](rules.py) `build_run`; `holders` unchanged):
+- Each playbook has its own slot. A playbook with a position OPEN - or a sweep WATCHING for its one re-entry - manages
+  it and opens no other: its block says `holding: true`, and the trend is not invoked on an alert while it holds.
+- The other playbook still runs - the sweep on every tick, the trend on its alerts - with `holding: false`, and may
+  open its own trade. So a trend trade and a sweep trade can be open together (in practice on opposite sides of the
+  same level: one says the break holds, the other that it failed); never two of one playbook (12-03's stacked trend
+  shorts stay blocked).
+- Neither playbook closes the other's trade.
+- The limits cover all of today's trades together:
+  - the daily loss sums both options at their live marks;
+  - lots by room see both marks, but not the first trade's distance to its stop - the ₹20,000 DAILY LOSS EXIT
+    closes both;
+  - max open 4 cannot bind with two playbooks;
+  - 15:00, the 15:15 time exit and the kill switch apply to both.
+- The log line now says `, holding strategy-trend-pullback - one open trade per playbook`.
+- A flat book gives the same run block as before; while the trend holds, a tick's block is the old one plus the sweep.
+
+**Measured, losses first** (`pattern-recorder/replay/out/one-per-playbook-2026-12-12/`, git-ignored; whole chain, real
+code):
+
+| | worst day | drawdown | losing days | worst trade | total |
+|---|---|---|---|---|---|
+| 18 clean sessions (option ₹), one trade at a time | −6,545 | −10,106 | 7 | −6,545 | +53,573 |
+| the same, one open trade per playbook | −3,766 | −3,766 | 6 | −6,545 | +66,106 |
+| 10 live days 11-30..12-11 (index ₹), both rules | −8,983 | −16,120 | 4 | −7,228 | +1,321 |
+
+- Only 11-25 changes: the sweep's 09:40 short was out and watching after 10:20, which blocked the trend's 10:25 long
+  under the old rule; now it is taken (+₹12,532, T1 11:05, trailed out 11:30).
+- No replayed session had a trend and a sweep trade OPEN together, so that case was tested directly (below).
+
+**Tested 2026-12-12:**
+- `prove.py`: the real edited code through the whole chain on the 28 sessions == the replayed rule - every position
+  field, message and option row, 28 of 28.
+- `test_both_open.py` 20/20: a trend LONG (CE) and a sweep SHORT (PE) open together - routing; both options in the
+  daily loss (a breach by the two together though neither alone reaches it); lots by room; a missing mark raises;
+  TIME EXIT, DAILY LOSS EXIT and the kill switch on both; max open still binds when set low; a flat book == the old
+  rule over 144 states.
+- Runner section H (`holder_check.py`; `test_holder_check.py` all ok) judges a code set carrying this rule per
+  playbook: H1 no playbook entered while its own trade was open, H2 no holder got a second entry and the sweep kept
+  running, H3 as before; trend and sweep open together is listed as info.
 
 ## VWAP in the score, and the trend's lots by the score — DEPLOYED 2026-12-09 17:51 IST
 
@@ -115,7 +172,9 @@ secondary"):
   `test_vwap_check.py` there checks the new code over 25 days, and 8 of 8 deliberate faults are caught.
 - The record-only section below is history since this deploy: the score's lots now size the trend.
 
-## One trade at a time: only the holding playbook runs — DEPLOYED 2026-12-05 15:09 IST
+## One trade at a time: only the holding playbook runs — DEPLOYED 2026-12-05 15:09 IST, REPLACED 2026-12-12
+
+Replaced on 2026-12-12 19:39 IST by one open trade per playbook (above); kept as history.
 
 **Deployed Sat 2026-12-05 15:09:26 IST** (Amar "Deploy now", market closed), with the sweep at 15:09:28: code `rCP+lkWq7aUJIsMBa79yMORm9p+Z+euu2vZAbe4DE1c=`.
 **Rollback: risk-manager version 4 + sweep version 16 together** (the cut-lots code, `zQs9B+QN…` / `LEjjCOfb…`). No migration, no control row; first live run Mon 2026-12-07.

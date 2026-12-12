@@ -11,6 +11,10 @@ continuation" slot, with the bearish mirror.
 [`strategy-range-liquidity-sweep`](../strategy-range-liquidity-sweep/README.md)
 on no-trend days (Amar, 2026-11-09).
 
+**Since 2026-12-12 19:39 IST (risk-manager: one open trade per playbook; no code change here):** it gets its alerts
+even while the sweep holds or watches a trade, and may open its own beside it. It is still not invoked on an alert
+while it holds a trend trade of its own, so trend trades never stack.
+
 | | |
 |---|---|
 | Status | **sending since 2026-11-11 16:56 IST** (`TELEGRAM_ENABLED=on`; in shadow from 2026-11-09 22:33, first shadow session 2026-11-11). Gap-aware stop (option C) deployed 2026-11-11 18:53 IST, CodeSha256 `kmBZxADI…` (previous `/ZpB2MYN…`). Option F stop (range low / high when PDH / PDL is beyond the range) deployed 2026-11-19 17:24:33 IST, CodeSha256 `MZZt7vDH…` (previous `kmBZxADI…`), with market-classifier's matching rule. **Rule G** (stop = a close back inside the 15-min range; a trigger candle closed inside the range stands down) deployed 2026-11-19 18:29:28 IST, CodeSha256 `AhXhKHn7…` (previous `MZZt7vDH…`), before any session ran on F; first session 2026-11-20. strategy-manager routes to it since 2026-11-09 22:37 (`TREND_PLAYBOOKS=strategy-trend-pullback`) |
