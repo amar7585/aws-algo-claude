@@ -1,13 +1,17 @@
 """
 The liquidity pools, and which of them sit on top of each other.
 
-A pool is a price where resting stop orders collect. The playbook lists four
-kinds in priority order, and the whole setup is about price reaching for one,
+A pool is a price where resting stop orders collect. The sweep uses four, in
+priority order, and the whole setup is about price reaching for one,
 failing, and rotating away - so getting these levels wrong does not produce a
 worse trade, it produces a trade against a level nobody's stops are at.
 
-THREE OF THE FOUR ARE BUILT (Amar 2026-11-21: "drop it"). The fourth, the
-session (day) high / low made after the opening range, was removed. It was
+ONLY FOUR LEVELS: the 15-min high / low and PDH / PDL (Amar 2026-12-17:
+"there are only four levels pdl/pdh and 15min high/low for sweep and session
+high/low is for trend continuation").
+
+The session (day) high / low made after the opening range was removed on
+2026-11-21 (Amar: "drop it"). It was
 computed over every candle passed in, which includes the candle being tested,
 so no candle could trade beyond it: it never produced a sweep, live or in
 replay. A working version (the level frozen at the session extreme standing
@@ -26,7 +30,6 @@ import datetime
 import logging
 
 from config import (
-    FIRST_HOUR_END,
     IST,
     ORB_END,
     SESSION_END,
@@ -88,30 +91,11 @@ def opening_range(bars):
     }
 
 
-def first_hour(bars):
-    """The 09:15-10:15 high and low."""
-    window = _window(bars, FIRST_HOUR_END)
-    if not window:
-        return None
-    return {
-        "high": max(bar["high"] for bar in window),
-        "low": min(bar["low"] for bar in window),
-        "bars": len(window),
-        "complete": ist_time(window[-1]["ts"]) >= _minus_one_bar(FIRST_HOUR_END),
-    }
-
-
-def _minus_one_bar(end_time):
-    """The stamp of the last 5-minute bar inside a window ending at end_time."""
-    marker = datetime.datetime.combine(datetime.date(2000, 1, 1), end_time)
-    return (marker - datetime.timedelta(minutes=5)).time()
-
-
 def build_pools(bars, previous_day=None, snapshot=None):
     """
-    Every pool the sweep can target, with its side: the 15-min high/low, PDH/PDL
-    and the 1Hr high/low. No session (day) high/low since 2026-11-21 - see the
-    module docstring.
+    Every pool the sweep can target, with its side: the 15-min high/low and
+    PDH/PDL - the only four (Amar 2026-12-17). No session (day) high/low since
+    2026-11-21 - see the module docstring.
 
     `previous_day` carries pd_high/pd_low off the daily read. When it is
     absent - which happens on the 09:35 run, before daily-market-sentiment has
@@ -131,11 +115,6 @@ def build_pools(bars, previous_day=None, snapshot=None):
             pools.append(_pool("PDH", float(previous_day["pd_high"]), HIGH, 2))
         if previous_day.get("pd_low") is not None:
             pools.append(_pool("PDL", float(previous_day["pd_low"]), LOW, 2))
-
-    hour = first_hour(bars)
-    if hour:
-        pools.append(_pool("1Hr high", hour["high"], HIGH, 3))
-        pools.append(_pool("1Hr low", hour["low"], LOW, 3))
 
     return pools, orb
 

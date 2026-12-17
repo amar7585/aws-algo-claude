@@ -60,6 +60,27 @@ carries `max_lots`, the lots the room left under the ₹20,000 daily-loss limit 
   from the stored row (it now also reads `lot_size`, `buy_qty`, `sell_qty`); the T1 text says `book N of M lots`.
 - With 3 lots everything is as before; the derivation, the register and the gate are unchanged.
 
+## Since 2026-12-17: only four levels — DEPLOYED 2026-12-17
+
+**Decided by Amar 2026-12-17:** "there are only four levels pdl/pdh and 15min high/low for sweep and session
+high/low is for trend continuation".
+
+- **Levels:** the 15-min high / low and PDH / PDL. Nothing else.
+- **Deployed:** 2026-12-17 22:47 IST as CodeSha256 `Idtt99+O…`. Only `levels.py` and `config.py` changed.
+- **Rollback:** version 17 (`e4aCxyFT…`, main 26bf83e, published 2026-12-17) is the code from before.
+- **First live session:** Fri 2026-12-18.
+- **Verified after the deploy:** the downloaded live code equals the repo on all 13 modules; handler, layers and
+  environment (`REGISTER_ENABLED=on`) are unchanged. The live function was not invoked (an invoke writes the
+  register and can send Telegram).
+
+**Replay before the deploy** (whole chain, real code, 18 clean sessions 11-02..11-27 + 14 live days 11-30..12-17
+including the 12-01 negative-scenario day; `pattern-recorder/replay/out/sweep-four-levels-2026-12-17/`):
+- 30 of 32 sessions identical in every trade, stop, target and message; 12-01 identical.
+- 11-13: the 14:35 sweep LONG at the 15-min low (+₹1,445 option) is no longer taken. After 14:30 only a
+  stacked-pool sweep may enter, and no second level of the four sat near it. Clean 18: +66,106 -> +64,661 option
+  rupees, worst day and drawdown -3,766 -> -5,211.
+- 12-14: the 10:10 sweep LONG is the same trade; its grade is B instead of A. Money unchanged on all 14 live days.
+
 ## Since 2026-12-01: carries the risk manager's confidence score on its entries — DEPLOYED 2026-12-01
 
 **Record only.** The risk manager hands every playbook its trend confidence score in `run` (structure + levels,
@@ -238,8 +259,6 @@ The fix would also have added 66 register rows on the 46 sessions (38 of them `i
 **Verified before the deploy** (the new zip against the deployed `VGiH4SNG…`):
 - **All 110 sessions:** every trade, step, outcome and message is identical, gated and gate off. The register is identical on all 46 sessions with stored rows. 15 trades lose only the `session high` / `session low` entry in their stacked list.
 - **The real handler on all 69 of 11-20's ticks:** identical, and equal to that day's validation run.
-
-**Still open (not changed here).** The 1Hr pool has the same flaw while it forms, 09:45-10:10: its level is the running extreme, including the tested candle. On 4 of the 24 gate-off trades, its "stack" is the sweep's own wick. That affects the T3 only; no outcome changes.
 
 ## Since 2026-11-20: out at 15:15, before the closing auction
 
@@ -622,7 +641,9 @@ targets 24,132.13 at 1:1.81. A target at the first obstacle is not a target.
 
 ## Pools
 
-Computed in the playbook's priority order, each carrying a **side** — a `high`
+**Only four levels** — the 15-min high/low and PDH/PDL (Amar 2026-12-17: "there
+are only four levels pdl/pdh and 15min high/low for sweep and session high/low
+is for trend continuation"). Computed in this priority order, each carrying a **side** — a `high`
 pool is swept upward and faded short; a `low` pool is swept downward and faded
 long. Keeping the side on the pool is what stops a long being generated from a
 swept high.
@@ -633,8 +654,8 @@ swept high.
    by name, and it is the same definition `intraday-market-sentiment` uses for
    `orb_high`/`orb_low`. The two are cross-checked and a mismatch is logged.
 2. **Previous day high/low** — from the daily read, absent before 09:35.
-3. **First-hour high/low** — 09:15–10:15.
-4. **Session high/low made after the opening range** — **removed 2026-11-21**
+
+**Session high/low made after the opening range** — **removed 2026-11-21**
    (see "Since 2026-11-21" above). It was computed including the candle being
    tested, so it could never be swept; the playbook's own list still names it.
 
@@ -685,28 +706,7 @@ GATE: FAILED
 
 That is the correct answer: 2026-09-11 opened at 23,270 and closed near 23,435
 having spent 1.27× its ATR — a trending day, exactly what this playbook must
-refuse. With the gate bypassed to exercise the scan, the same session yields:
-
-```
-8 pools: 15min high/low, PDH, PDL, 1Hr high/low, session high/low
-6 sweep attempts found:
-  09:15  PDL          148.70 (0.636%)  -> breakout
-  09:15  session low    6.85 (0.029%)  -> too shallow
-  10:05  15min high     8.75 (0.038%)  -> too shallow
-  10:20  1Hr high      12.40 (0.053%)  -> QUALIFIES
-  10:40  1Hr high       5.95 (0.025%)  -> too shallow
-  11:05  1Hr high       0.15 (0.001%)  -> too shallow
-opening-range high accepted through at 10:10
-```
-
-(Recorded before 2026-11-21, when the session high / low pools were removed.
-The same run would now list 6 pools and no `session low` line.)
-
-Note the interaction: the one qualifying sweep is at 10:20, but the opening
-range was **accepted through at 10:10**, so the range had already gone and the
-handler stands that candidate down too. The 10:05 sweep of the 15-minute high
-missing the band by 0.002pp is the kind of near miss the playbook wants named
-rather than quietly waved through.
+refuse.
 
 **One gate input cannot yet be verified against real data.**
 `vix_change_pct` comes only from `intraday_fno_data`, which has no rows

@@ -60,11 +60,6 @@ SESSION_END = datetime.time(15, 30)
 # intraday-market-sentiment uses for orb_high/orb_low.
 ORB_END = datetime.time(9, 30)
 
-# The first hour, for the third pool. Where it coincides with the opening
-# range the two form a stacked pool, which the playbook calls the
-# highest-quality kind on a range day.
-FIRST_HOUR_END = datetime.time(10, 15)
-
 # --------------------------------------------------------------------------
 # The regime gate
 #

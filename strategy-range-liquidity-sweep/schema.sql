@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS algo.playbook_alerts (
     playbook         text     NOT NULL,   -- the writing function, e.g. strategy-range-liquidity-sweep
     logic            text     NOT NULL,   -- the rule set: 'new' only since 2026-11-19 ('current' removed)
     side             text     NOT NULL,   -- the side of the level touched: high | low
-    level_name       text     NOT NULL,   -- 15min high, PDL, 1Hr low, ...
+    level_name       text     NOT NULL,   -- 15min high, 15min low, PDH, PDL
     alert_ts         bigint   NOT NULL,   -- the alert candle: first touch of this alert
     session_start    bigint   NOT NULL,   -- IST midnight of the session
     derived_through_ts bigint NOT NULL,   -- newest candle of the run that wrote the row (an older run never overwrites it)
