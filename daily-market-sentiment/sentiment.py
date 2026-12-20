@@ -86,13 +86,17 @@ def gap_pct(session_open, previous_close):
 
 
 def build_daily_sentiment(instrument, candles, vix_candles, session_open,
-                          min15_high, min15_low):
+                          min15_high, min15_low, pd_high, pd_low):
     """
     Computed on the newest COMPLETED daily candle.
 
     vix_candles is the INDIA VIX daily series, not a single close: the
     expansion test needs the previous session's close as its baseline, the
     same way the intraday frame uses the previous snapshot's VIX.
+
+    pd_high / pd_low are that session's extremes WITHOUT the closing auction
+    (pd_levels.py, 2026-12-20). They are levels only: the structure, range_used
+    and the indicators still read the daily candle as Dhan printed it.
     """
     if len(candles) < 2:
         raise ValueError("need at least two daily candles to build sentiment")
@@ -159,9 +163,10 @@ def build_daily_sentiment(instrument, candles, vix_candles, session_open,
         "volatility_expanding": result["volatility_expanding"],
         "gap_pct": result["gap_pct"],
 
-        # previous-session price context
-        "pd_high": last["high"],
-        "pd_low": last["low"],
+        # previous-session price context: the high / low before the closing
+        # auction, the close the official one
+        "pd_high": pd_high,
+        "pd_low": pd_low,
         "pd_close": last["close"],
 
         # the indicators the score was computed from

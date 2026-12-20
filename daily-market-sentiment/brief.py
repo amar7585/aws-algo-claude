@@ -20,7 +20,8 @@ THE SECTIONS, in order:
                regime / structure / swing; and what turns the day's trend on.
                It is NOT a trend call: day_trend (market-classifier, rule G)
                first exists at the 09:45 run.
-  LEVELS       PDH / PDC / PDL; the "open" daily highs and lows (no later
+  LEVELS       PDH / PDC / PDL (PDH / PDL without the closing auction, as the
+               daily read stores them); the "open" daily highs and lows (no later
                session has traded through them - every stored session, no
                fixed lookback); the daily read's swing; the nearest unfilled
                daily FVG either side
@@ -82,6 +83,13 @@ def day_label(d):
 
 
 # ---- the pieces ---------------------------------------------------------------------
+def pd_levels(x):
+    """(PDH, PDL) as the daily read stored them - without the closing auction, so
+    the brief shows the levels the playbooks trade against (2026-12-20)."""
+    s = _need(x, "sentiment")
+    return s["pd_high"], s["pd_low"]
+
+
 def adr(daily, sessions):
     """Mean high - low of the last `sessions` completed sessions."""
     last = daily[-sessions:]
@@ -151,7 +159,7 @@ def section_gap(x):
         raise Missing(f"opening: {o15}")
     if not o15:
         raise Missing("no 09:15 15-min candle - did the market open?")
-    pdc, pdh, pdl = daily[-1]["close"], daily[-1]["high"], daily[-1]["low"]
+    pdc, (pdh, pdl) = daily[-1]["close"], pd_levels(x)
     gap = o15["open"] - pdc
     word = "GAP UP" if gap > 0 else "GAP DOWN" if gap < 0 else "FLAT OPEN"
     body = o15["close"] - o15["open"]
@@ -207,7 +215,7 @@ def section_levels(x):
     o15 = x.get("opening")
     o15 = o15 if isinstance(o15, dict) else None
     ref = o15["close"] if o15 else daily[-1]["close"]
-    pdh, pdc, pdl = daily[-1]["high"], daily[-1]["close"], daily[-1]["low"]
+    pdc, (pdh, pdl) = daily[-1]["close"], pd_levels(x)
     ist_date = x["ist_date"]
     lines = [f"LEVELS (from {'the 15-min close' if o15 else 'the prev close'} {n2(ref)})",
              f"  PDH {n2(pdh)} ({pdh - ref:+,.0f}) | PDC {n2(pdc)} ({pdc - ref:+,.0f}) | PDL {n2(pdl)} ({pdl - ref:+,.0f})"]

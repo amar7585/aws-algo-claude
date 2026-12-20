@@ -81,7 +81,10 @@ CREATE TABLE IF NOT EXISTS algo.daily_market_sentiment (
     -- not keep voting on the daily bias all day.
     gap_pct                numeric,
 
-    -- previous-session price context
+    -- previous-session price context. pd_high / pd_low: before the closing
+    -- auction (the 5-min candles that start before 15:15) in every row written
+    -- from 2026-12-21 on; Dhan's printed daily high / low in the rows before.
+    -- pd_close is the official close in all of them.
     pd_high           numeric NOT NULL,
     pd_low            numeric NOT NULL,
     pd_close          numeric NOT NULL,

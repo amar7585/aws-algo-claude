@@ -255,7 +255,8 @@ def _rows(conn, sql, params, fields):
 
 
 def read_day_bars(conn, instrument, day_start):
-    """Today's stored 5-min candles of the instrument (the loader's), oldest first."""
+    """One day's stored 5-min candles of the instrument (the loader's), oldest first - today's for the
+    evening brief, the previous session's for PDH / PDL (2026-12-20)."""
     return _rows(conn,
                  "SELECT candle_ts, open, high, low, close FROM algo.candle_5min "
                  "WHERE security_id = %s AND instrument_type = %s AND candle_ts >= %s AND candle_ts < %s "

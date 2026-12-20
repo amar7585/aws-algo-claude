@@ -196,11 +196,15 @@ def structure_15m(swings, ts):
 
 def day_levels(prev_session_bars, session_bars):
     """
-    The fixed future-native levels of a session: PDH/PDL and the opening range.
+    The fixed levels of a session: PDH/PDL and the opening range. Both come from
+    the bars the caller passes - the INDEX's since v2.1.
 
-    PDH/PDL are the previous session's high/low of the SAME CONTRACT - the
-    caller passes that contract's bars. Futures trade to 15:40 but nothing
-    stores bars after the 15:25 bar, so the last ten minutes are not in them.
+    PDH/PDL are the previous session's high/low BEFORE the closing auction (v2.3,
+    Amar 2026-12-20): from 15:15 the index is frozen and its 15:25 bar jumps to
+    the official close, a price the future mostly never traded at. A session with
+    no bar before 15:15 (an evening special session) keeps all of its bars. The
+    same cut as daily-market-sentiment/pd_levels.py, which sets the pd_high /
+    pd_low the playbooks use - change both or neither.
     The opening range is the 09:15, 09:20 and 09:25 bars; it exists only when
     all three do, and only from 09:30.
 
@@ -212,8 +216,9 @@ def day_levels(prev_session_bars, session_bars):
     levels = []
     if prev_session_bars:
         start = session_bars[0]["ts"] if session_bars else None
-        levels.append({"name": PDH, "price": max(b["high"] for b in prev_session_bars), "known_from": start})
-        levels.append({"name": PDL, "price": min(b["low"] for b in prev_session_bars), "known_from": start})
+        traded = [b for b in prev_session_bars if ist_minute(b["ts"]) < INDEX_FROZEN_MINUTE] or prev_session_bars
+        levels.append({"name": PDH, "price": max(b["high"] for b in traded), "known_from": start})
+        levels.append({"name": PDL, "price": min(b["low"] for b in traded), "known_from": start})
     orb = [b for b in session_bars if SESSION_OPEN_MINUTE <= ist_minute(b["ts"]) < ORB_END_MINUTE]
     if len(orb) == 3:
         known_from = orb[0]["ts"] + BAR15_SECONDS

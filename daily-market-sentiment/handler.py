@@ -26,6 +26,7 @@ Modules:
     db.py          Neon access and the upserts
     indicators.py  SMA / RSI / ATR, pure Python
     sentiment.py   regime, structure, the daily read
+    pd_levels.py   PDH / PDL without the closing auction, pure (2026-12-20)
     width_profile.py  the normal 5-min width per clock slot, pure
     notify.py      Telegram (and the old 09:35 message)
     brief.py       the morning brief - every line pure (2026-11-22)
@@ -86,6 +87,7 @@ from db import (
 from dhan import DhanClient, session_candles, to_candles
 from notify import format_brief, send_telegram
 from params import read_client_id, read_token_record
+from pd_levels import pre_auction_levels
 from sentiment import build_daily_sentiment
 
 logger = logging.getLogger()
@@ -110,6 +112,28 @@ def refresh_daily_candles(conn, client, instrument, today):
         instrument["trading_symbol"], mode, len(candles), written,
     )
     return written
+
+
+def previous_day_levels(conn, instrument, last):
+    """
+    PDH / PDL for the daily row: the extremes of the last completed session's stored
+    5-min candles before the closing auction (pd_levels.py).
+
+    When those candles are missing or short, the printed daily high / low are used,
+    as before 2026-12-20, and that is LOGGED AT ERROR so error-notifier tells the
+    phone. Raising instead would leave the day with no daily row, and no playbook
+    trades without one. A failed read does raise - the database is then down for
+    the rest of this run too.
+    """
+    session = ist_datetime(last["ts"]).date()
+    high, low, problem = pre_auction_levels(read_day_bars(conn, instrument, ist_midnight_epoch(session)))
+    if problem:
+        logger.error("PDH / PDL of %s are the PRINTED daily high / low %.2f / %.2f, closing auction "
+                     "included: %s", session, last["high"], last["low"], problem)
+        return last["high"], last["low"]
+    logger.info("PDH / PDL of %s before the closing auction: %.2f / %.2f (printed %.2f / %.2f)",
+                session, high, low, last["high"], last["low"])
+    return high, low
 
 
 def refresh_width_profile(conn, client, instrument, today):
@@ -405,6 +429,8 @@ def lambda_handler(event, context):
             logger.info("no intraday candles for %s - market did not open", today)
             session_open = min15_high = min15_low = None
 
+        pd_high, pd_low = previous_day_levels(conn, nifty, nifty_daily[-1])
+
         # The whole VIX series, not just its last close: the expansion test
         # needs the previous session's close as a baseline, the same way the
         # intraday frame uses the previous snapshot's VIX.
@@ -415,6 +441,8 @@ def lambda_handler(event, context):
             session_open,
             min15_high,
             min15_low,
+            pd_high,
+            pd_low,
         )
         upsert_sentiment(conn, sentiment)
         rows += 1

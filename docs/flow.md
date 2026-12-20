@@ -32,7 +32,7 @@ flowchart TD
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
         TREND["<b>strategy-trend-pullback</b><br/><i>invoked on day_trend up/down,<br/>and on ticks while it holds a position</i>"]
         FIVE["<b>strategy-five-ema-short</b><br/><i>invoked on every 5-min tick<br/>since 2026-12-20, paper, 1 lot</i>"]
-        REC["<b>pattern-recorder</b> v2.1, rules v2.2<br/><i>invoked on each 5-min tick<br/>live since 2026-11-09 16:04<br/>no Telegram since 2026-11-23</i>"] --> PEV[("pattern_events")]
+        REC["<b>pattern-recorder</b> v2.1, rules v2.3<br/><i>invoked on each 5-min tick<br/>live since 2026-11-09 16:04<br/>no Telegram since 2026-11-23</i>"] --> PEV[("pattern_events")]
         REC -->|"Event: each alert, once"| RM
         REC -->|"Event: every tick, last step"| RM
         RC[("risk_control<br/><i>kill switch, limits</i>")] -.-> RM
@@ -454,7 +454,7 @@ flowchart TD
     PD --> TURN{"abnormal-volume reversal<br/>+ buildup/OI confirm?"}
     TURN -->|"no turn"| STAND(["stand down, log the reason"])
     TURN -->|"confirmed turn"| TLOG(["log it<br/><i>log-only since 2026-11-09 16:04</i>"])
-    POLL(["intraday-fno-poller tick<br/><b>Event invoke</b>, every 5 min"]) --> REC["<b>pattern-recorder</b> v2.1, rules v2.2<br/><i>re-derive the session, upsert</i>"]
+    POLL(["intraday-fno-poller tick<br/><b>Event invoke</b>, every 5 min"]) --> REC["<b>pattern-recorder</b> v2.1, rules v2.3<br/><i>re-derive the session, upsert</i>"]
     REC --> PEV[("pattern_events")]
     REC --> ALERT{"new event at a key level<br/>that day_trend allows?"}
     ALERT -->|"yes, once"| RM["<b>risk-manager</b> (since 2026-11-23)<br/><i>reads risk_control + today's positions</i>"]

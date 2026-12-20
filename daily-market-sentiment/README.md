@@ -7,7 +7,7 @@ pushes it to Telegram.
 |---|---|
 | Schedule | `cron(35 9 ? * MON-FRI *)`, `Asia/Kolkata`, flexible window off; **and** (step 2, 2026-11-23) the evening brief: a second schedule `cron(45 15 ? * MON-FRI *)` with the input `{"brief": "evening"}` - see [below](#the-evening-brief-2026-11-23) |
 | Writes | `algo.candle_daily`, `algo.daily_market_sentiment`, `algo.intraday_width_profile` (since 2026-11-12) |
-| Reads | `algo.instrument_master`; `algo.fno_5m_snapshot` (the previous session's last row, for the morning brief - read only) |
+| Reads | `algo.instrument_master`; `algo.candle_5min` (the previous session, for PDH / PDL - [since 2026-12-20](#pdh--pdl-without-the-closing-auction-2026-12-20)); `algo.fno_5m_snapshot` (the previous session's last row, for the morning brief - read only) |
 | Dhan calls | 7 per run: 4 for the daily read and width profile, 3 for the morning brief (expiry list, option chain, VIX 5-min) |
 | Evening brief | `EVENING_BRIEF=on` sends it, unset = shadow (built and logged only). READS ONLY: `candle_5min`, `intraday_sentiments`, `intraday_fno_data` (a count), `fno_5m_snapshot`, `position_master`, `candle_daily` (`pattern_events` until 2026-11-23); 3 Dhan calls (VIX 5-min, expiry list, option chain). **LIVE since 2026-11-23 10:59:41 IST** (CodeSha256 `z7gutlGe...`, `EVENING_BRIEF=on`; schedule `daily-market-sentiment-evening` from 11-23 15:45); rollback = version 1 (`y5ZjO+zC...`) |
 | Morning brief | **LIVE: `MORNING_BRIEF_V2=on`** since 2026-11-22 12:51 IST (Amar: "deploy live directly") - the new brief is the 09:35 message; first run Mon 2026-11-23. Unset = shadow (old message sent, new brief logged). See [below](#the-morning-brief-2026-11-22) |
@@ -35,6 +35,34 @@ is not persisted as a series.
    daily read or the brief, and it still fails the run so error-notifier reports
    it before the first intraday run at 09:45 needs it. See below.
 
+## PDH / PDL without the closing auction (2026-12-20)
+
+**LIVE since 2026-12-20 19:27:18 IST** (Amar "Deploy tonight"): CodeSha256 `DFSCBT7E…` (`pd_levels.py` new; `handler`,
+`sentiment`, `brief`, `evening`, `db` changed; environment unchanged), with pattern-recorder `lgqjUXzi…` in the same
+minute. First row on it: the Mon 2026-12-21 09:35 run. Every row before that holds the printed daily high / low.
+**Rollback: version 4** = `yHmxgIGm…`, together with pattern-recorder version 5.
+Smoke 19:27 IST on Sunday: HTTP 200, every module imports, the weekend gate returned. The new read has not run live yet.
+
+`pd_high` / `pd_low` are the highest high and lowest low of the previous session's stored 5-min index
+candles that start **before 15:15** ([`pd_levels.py`](pd_levels.py)). Both briefs print the same values.
+
+- **Why:** since 2026-08-03 the index is frozen from 15:15 and its 15:25 candle jumps to the official close. On
+  23 of 94 sessions (to 2026-12-16) that price was the day's printed high or low, by up to 165 points. On the 12
+  days with a gap above 25 points, the future came within 10 points of the printed level once.
+- **What to expect:** PDH / PDL differ from the daily chart after such a day, about 1 in 4. The brief's "open
+  highs / lows" still list the printed ones.
+- **Unchanged:** `pd_close`, `candle_daily`, `range_used`, the gap, the swings, ADR and the FVGs.
+- **Missing candles:** a weekday needs all 72 candles from 09:15 to 15:10. If any is missing, the printed high /
+  low are used and the reason is logged at ERROR, so error-notifier tells the phone. The run goes on: without a
+  daily row no playbook trades.
+- **Special sessions:** a weekend session (Muhurat) uses its candles before 15:15, or all of them when it ran
+  wholly after. A special session on a *weekday* holiday falls back to the printed level with the ERROR.
+- **Same cut in two places:** `pattern-recorder/structure.py` `day_levels()` (rules v2.3) applies it too. Deploy
+  both together; change both or neither.
+- **Measured** (32 sessions, 1 ITM option after charges): worst day -11,463 -> -12,147, drawdown -25,207 ->
+  -27,526 (both one stopped trade, 2026-12-17), total +54,257 -> +56,629. Not a proven gain: it was chosen for
+  what the level means. Details in `pattern-recorder/replay/out/pdh-before-auction-2026-12-20/` (git-ignored).
+
 ## The morning brief (2026-11-22)
 
 Amar, 2026-11-22: **the 09:35 message IS the morning brief**, and this function sends it (and,
@@ -46,7 +74,7 @@ next, the evening brief). The plan and its decisions are in
 |---|---|---|
 | GAP | the daily candles + this run's 15-min call | the gap from the previous close; the first 15-min candle's colour, how much of the gap it took back, whether it filled it; the 15-min range against ADR10; where price stands; **now** (the chain's spot) |
 | OPENING READ | the 15-min candle + the daily read | gap direction, who held the first 15 min, the daily regime / structure / swing. Not a trend call: day_trend first exists at the 09:45 run - the line says which 5-min close turns it on (rule G) |
-| LEVELS | `candle_daily`, **every stored session** | PDH / PDC / PDL; the nearest "open" daily highs and lows (no later session traded through them - no fixed lookback); those the first 15 min took; the daily read's swing; the nearest unfilled daily FVG either side (three-candle gap, unfilled until a later day trades fully through it) |
+| LEVELS | `candle_daily`, **every stored session** | PDH / PDC / PDL (PDH / PDL from the daily read, [without the closing auction](#pdh--pdl-without-the-closing-auction-2026-12-20)); the nearest "open" daily highs and lows (no later session traded through them - no fixed lookback); those the first 15 min took; the daily read's swing; the nearest unfilled daily FVG either side (three-candle gap, unfilled until a later day trades fully through it) |
 | PAIN POINTS | **today's chain, read live** (not stored) | max pain, call wall and put wall **with the OI at each**, ATM, PCR - over ATM +-20 strikes with `chain.py`, a verbatim copy of intraday-fno-poller's, so the same numbers the poller stores; yesterday's close beside it (`fno_5m_snapshot`); CE / PE OI change since then (same expiry only); the straddle's expected move; the weekly expiry, EXPIRY TODAY |
 | VIX | **live**: the latest closed VIX 5-min candle | the move vs the previous official close (`candle_daily` VIX), and how many of the last 20 sessions' daily moves it beats - UNUSUAL when it beats all of them (no fixed band, Amar 2026-11-22). Plus the VIX-implied move from the daily read |
 | ADR10 | `candle_daily` | the mean high - low of the last 10 sessions |
@@ -104,7 +132,7 @@ daily read, no width profile) and the brief itself is not stored (every number i
 | OPTION CHAIN | the first stored 5-min snapshot -> **the chain read live** | ATM, call wall and put wall **with the OI at each**, max pain, PCR on the current weekly expiry (EXPIRY TODAY). If the read fails: the last stored snapshot, marked, and logged at ERROR |
 | THE DAY'S READ | `intraday_sentiments` | day_trend through the day's 15-min rows |
 | TRADES | `position_master` | the day's paper positions with lot-points (P2a: the sweep). Trend-playbook trades are recorded from P2b. **The ALERTS count was dropped 2026-11-23** with the raw pattern alerts (Amar: "remove completely those messages from code ... stick with the new flow"); `pattern_events` is no longer read. Deployed 2026-11-23 23:33:18 IST, see below |
-| NEXT SESSION | the day + the expiry list | PDH / PDL / PDC for tomorrow, and the next weekly expiry |
+| NEXT SESSION | the day + the expiry list | PDH / PDL / PDC for tomorrow (PDH / PDL [without the closing auction](#pdh--pdl-without-the-closing-auction-2026-12-20)), and the next weekly expiry |
 | SYSTEM | counts | 5-min candles, 15-min rows (+ option rows), 5-min option snapshots stored today |
 
 **2026-11-23: the ALERTS line dropped.** It counted the raw pattern alerts sent to Telegram, which no

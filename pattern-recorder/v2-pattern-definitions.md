@@ -5,7 +5,7 @@
 **Status: DEFINITIONS ACCEPTED 2026-11-05 — V1–V11 and B1–B6 accepted (Amar). V12
 (the 11-04 question) is still open.** The library implements them (`structure.py`,
 `patterns.py`; `RULES_VERSION` v2.0 → v2.1 on 2026-11-09, section 13 → v2.2 on 2026-11-19,
-section 14). Phase C, running them live through the
+section 14 → v2.3 on 2026-12-20, section 15). Phase C, running them live through the
 `pattern-recorder` function, is **live since 2026-11-06 09:45**.
 
 It lived in `pattern-detector/` while it was offline-only. Phase C (C1 = B) moved it,
@@ -64,7 +64,7 @@ Entries, exits, targets, stops, P&L and hit rates are decided later, per strateg
 
 | Id | Level | Definition | Available |
 |---|---|---|---|
-| L1 | `pdh` / `pdl` | **v2.1:** max high / min low of the **index's** 5-min bars on the previous trading session, priced on the future with each bar's basis (as L4). *v2.0 used the same contract's own bars.* | all day |
+| L1 | `pdh` / `pdl` | **v2.1:** max high / min low of the **index's** 5-min bars on the previous trading session, priced on the future with each bar's basis (as L4). **v2.3:** only the bars before 15:15, so the closing auction is left out. *v2.0 used the same contract's own bars.* | all day |
 | L2 | `orh` / `orl` | **v2.1:** high / low of the **index's** 09:15, 09:20 and 09:25 bars, priced on the future with each bar's basis. *v2.0 used the future's own bars.* | from 09:30 |
 | L3 | `swing_high` / `swing_low` | k=2 fractal on **this session's 15-min bars**: bar `t` is a swing high if `h[t] > h[t−1]`, `h[t] > h[t−2]`, `h[t] ≥ h[t+1]`, `h[t] ≥ h[t+2]` (the mirror for lows). It is **known only once bar `t+2` closes**, so there is no look-ahead. v1 uses the **latest** confirmed swing high and swing low. | from about 10:30 (the first bar that can confirm is 09:45, known at 10:30) |
 | L4 *(needs your OK, V1)* | `call_wall` / `put_wall` / `max_pain` | `near_max_oi_call`, `near_max_oi_put`, `near_max_pain` from the latest `intraday_fno_data` row at or before the bar. These are **index strikes, converted to the future** with that bar's own basis, `strike + (c_future − c_index)`. From 15:15 on, the index is frozen by the closing auction, so the 15:10 basis is used instead. | from 09:45 |
@@ -376,3 +376,16 @@ the key levels it names in `other_levels` as well as its own. Detection before t
 is unchanged, so v2.2 finds every v2.1 event and adds only C2s (verified on 99 stored
 sessions: 2,575 → 2,734 events, +159, all C2). `RULES_VERSION` = `v2.2`, so its rows
 sit beside the v2.1 rows. Replay and why: the B1 bullet in section 5.
+
+## 15. v2.3 — PDH / PDL without the closing auction (Amar, 2026-12-20)
+
+**Live since 2026-12-20 19:27 IST.** One change, in L1 only: `pdh` / `pdl` leave out the
+previous session's index bars from 15:15 on. The index is frozen there by the closing auction
+and its 15:25 bar jumps to the official close. A session with no bar before 15:15 keeps all of
+its bars. Every other level, pattern and filter is unchanged.
+
+It is the same cut `daily-market-sentiment/pd_levels.py` makes for the playbooks' `pd_high` /
+`pd_low`; before it, the two used different values on 2 of 32 sessions (12-01 and 12-08).
+Unlike v2.2 it does not only add events: where the level moves, its events move. On the 32
+sessions 11-02..12-17 the levels change on 9 and trend trades on 3 (11-20, 12-11, 12-17).
+`RULES_VERSION` = `v2.3`, so its rows sit beside the v2.2 rows.

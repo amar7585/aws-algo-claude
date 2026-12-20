@@ -90,6 +90,14 @@ order-manager) only. This closes backlog item 6 and steps 3-4 of the alert-flow 
   - Instead, the upsert, the claim and the mark were EXPLAIN-planned against the live table after the
     drop (planned, nothing executed). The first live run is Wed 2026-11-25 09:20.
 
+**Rules v2.3 (Amar, 2026-12-20) - LIVE since 2026-12-20 19:27:18 IST** (Amar "Deploy tonight"). PDH / PDL leave
+out the previous session's closing auction (its index bars from 15:15), the same cut
+[daily-market-sentiment](../daily-market-sentiment/README.md#pdh--pdl-without-the-closing-auction-2026-12-20)
+makes for the playbooks. Only `structure.day_levels` and `RULES_VERSION` changed (`structure`, `patterns`; the other 8
+modules are byte-equal; environment unchanged). CodeSha256 `lgqjUXzi…`. **Rollback: version 5** = `K+UvjoKq…`,
+together with daily-market-sentiment version 4. Not invoked since the deploy: the first live tick is Mon 2026-12-21.
+See [section 15](v2-pattern-definitions.md) of the definitions.
+
 **Rules v2.2 (Amar, 2026-11-19).** The one-retest-per-break filter (B1) is re-armed when
 price closes back through the level the other way, and through a key level the break
 names in `other_levels`. On 2026-11-19 B1 as it was dropped the 10:30 retest and the
@@ -124,7 +132,7 @@ v2.1 event is still found. See `patterns._first_retest_only` and
 every 5 min:  intraday-fno-poller ─(writes its 5-min row, then)─Event─► pattern-recorder v2.1
                  today's index + future candles from Dhan · history from candle_5min
                  latest 15-min row (day_trend, regime, walls) · daily read
-                 → upsert algo.pattern_events (rules v2.2 since 2026-11-19; v2.1 before)
+                 → upsert algo.pattern_events (rules v2.3 since 2026-12-20; v2.2 from 2026-11-19; v2.1 before)
                  → alert = new event at PDH/PDL/ORH/ORL that fits day_trend
                    (on a trend day also at the call / put wall - C1, 2026-11-23)
                  → the manager (risk-manager since P2b), once each (claim, invoke, mark)
@@ -311,9 +319,11 @@ a wildcard. See CLAUDE.md on the silent borrowed-role trap.
    `algo.pattern_events`, put `/algo/telegram/brief` back in the role's `algo-ssm-read`, then redeploy
    version 3's code (`+6AtToSt…`, the zip at commit `2fa58cf`; the poller invokes `$LATEST`). The backed-up marks can be restored from
    `replay/out/backup-2026-11-23/telegram_sent_at.json` if wanted.
-4. Back to rules v2.1 (B1 as it was): redeploy `QUDQcd…` (the zip at commit `c6e26f0`).
+4. Back to rules v2.2 (PDH / PDL with the closing auction): redeploy version 5's code (`K+UvjoKq…`, the zip at
+   commit `2436f34`) and daily-market-sentiment version 4's with it. v2.3 rows stay in the table.
+5. Back to rules v2.1 (B1 as it was): redeploy `QUDQcd…` (the zip at commit `c6e26f0`).
    v2.2 rows stay in the table beside the v2.1 ones.
-5. Back to v2.0:
+6. Back to v2.0:
    - redeploy the v2.0 zip `NWQC5zzS…` (commit `00b09bf`);
    - re-create `invoke-pattern-recorder` on `pattern-detector-role` first (removed
      2026-11-19; the document is in [iam/](iam/README.md)), then set the detector's
@@ -322,7 +332,7 @@ a wildcard. See CLAUDE.md on the silent borrowed-role trap.
      the document is in [pattern-detector/iam/](../pattern-detector/iam/pattern-detector-role.invoke-strategy-manager.json)),
      then set its `TELEGRAM_ENABLED=on` and `STRATEGY_MANAGER_FUNCTION_NAME` again, so v1
      sends as before.
-6. Delete this function and its role; `DROP TABLE algo.pattern_events`.
+7. Delete this function and its role; `DROP TABLE algo.pattern_events`.
 
-v2.0, v2.1 and v2.2 rows sit side by side in the table (`rules_version` is in the key),
+v2.0, v2.1, v2.2 and v2.3 rows sit side by side in the table (`rules_version` is in the key),
 so nothing is lost either way.

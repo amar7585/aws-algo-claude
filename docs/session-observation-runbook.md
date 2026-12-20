@@ -46,7 +46,7 @@ Deep lineage is in the memory note `pattern-detector-futures-oi-design`.
 | `algo.candle_5min` | 5-min | OHLCV per `(security_id, instrument_type, candle_ts)`. **No OI column.** |
 | `algo.intraday_fno_data` | 15-min | `fut_price`, `fut_oi`, `fut_oi_change_pct`, `basis`, `near_pcr_oi`, `near_pe/ce_oi_change_pct`, `orb_high/low`, `day_high/low`, `near_max_oi_call/put`, `near_max_pain`, `sma*`, `rsi`, `vix`, `fut_security_id`. |
 | `algo.intraday_sentiments` | 15-min | `buildup`, `regime`, `structure`, `volatility`, `swing_high/low`, `day_trend` (bias and score dropped 2026-11-19). |
-| `algo.daily_market_sentiment` | daily | previous-day levels (`pd_high`/`pd_low`) when needed. |
+| `algo.daily_market_sentiment` | daily | previous-day levels (`pd_high`/`pd_low`) when needed. Rows written from 2026-12-21 on (trade_date 2026-12-18 onward) leave out the closing auction, so they can differ from the daily chart; earlier rows hold the printed high / low. |
 | `algo.playbook_alerts` | per alert | the sweep playbook's alert register — alert candle, touches, status, entry candle (query 3). |
 | `algo.session_observations` | per event | **write target** (see schema below). |
 

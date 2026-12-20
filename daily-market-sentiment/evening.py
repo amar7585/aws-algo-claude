@@ -27,7 +27,8 @@ THE SECTIONS, in order:
                 sweep) with lot-points; trend trades are recorded from P2b. The
                 ALERTS count (raw pattern alerts sent to Telegram) was dropped
                 2026-11-23 with those alerts (Amar: "stick with the new flow")
-  NEXT SESSION  PDH / PDL / PDC for tomorrow, and the next weekly expiry
+  NEXT SESSION  PDH / PDL / PDC for tomorrow (PDH / PDL without the closing auction,
+                as tomorrow's daily read stores them), and the next weekly expiry
   SYSTEM        what was stored today: 5-min candles, 15-min rows, 5-min snapshots
 ASCII only, like every message this repo sends.
 
@@ -47,6 +48,7 @@ THE INPUTS (a dict; any value may be an Exception - its section then reads
 """
 
 from brief import Missing, _need, adr, day_label, n0, n2, oi_m, open_levels, unfilled_fvgs
+from pd_levels import pre_auction_levels
 
 AUCTION_CANDLE = "15:25"   # the closing auction lands in this candle (NSE, since 2026-08-03)
 LAST_LIVE_CANDLE = "15:10"  # its close is the 15:15 price - the last continuously traded one
@@ -194,8 +196,13 @@ def section_trades(x):
 
 
 def section_next(x):
-    _, dh, dl, close, _, final = _day(x)
-    lines = [f"NEXT SESSION  PDH {n2(dh)} | PDL {n2(dl)} | PDC {n2(close)}" + ("" if final else " (close not final)")]
+    bars, dh, dl, close, _, final = _day(x)
+    pdh, pdl, problem = pre_auction_levels(bars)
+    if problem:  # tomorrow's daily read would fall back the same way (handler.previous_day_levels)
+        pdh, pdl = dh, dl
+        x.setdefault("_late", []).append(("NEXT SESSION", f"PDH / PDL are the whole day's, closing auction "
+                                                          f"included: {problem}"))
+    lines = [f"NEXT SESSION  PDH {n2(pdh)} | PDL {n2(pdl)} | PDC {n2(close)}" + ("" if final else " (close not final)")]
     c = x.get("chain")
     if isinstance(c, dict) and c.get("expiries"):
         nxt = [d for d in c["expiries"] if d > x["today"]]
