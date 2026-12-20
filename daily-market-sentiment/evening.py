@@ -50,7 +50,7 @@ from brief import Missing, _need, adr, day_label, n0, n2, oi_m, open_levels, unf
 
 AUCTION_CANDLE = "15:25"   # the closing auction lands in this candle (NSE, since 2026-08-03)
 LAST_LIVE_CANDLE = "15:10"  # its close is the 15:15 price - the last continuously traded one
-SHORT = {"strategy-range-liquidity-sweep": "sweep", "strategy-trend-pullback": "trend"}
+SHORT = {"strategy-range-liquidity-sweep": "sweep", "strategy-trend-pullback": "trend", "strategy-five-ema-short": "5 EMA"}
 
 
 def _day(x):

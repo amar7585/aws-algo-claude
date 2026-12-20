@@ -23,6 +23,7 @@
 | `strategy-manager` | Lambda function | on each v2.1 alert, invoked by `risk-manager` since 2026-11-23 (context v4: each playbook gets the risk manager's mode) — a pure router: `day_trend` up/down → the trend playbook, `none` → nothing (registry removed with bias, 2026-11-19); on **every 5-min tick** (since 2026-11-14) → `TICK_PLAYBOOKS` | **built, running** (`8EFZ9y+5…` since 2026-12-02 09:38 - accepts run v2, rollback version 2 = `jqV8KvNo…`) | [README](../strategy-manager/README.md) |
 | `strategy-range-liquidity-sweep` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-11-14; before that on a no-trend `sideways\|range-bound` alert) — one rule set since 2026-11-19, trade follow-up (since 2026-11-22: 2 of 3 lots booked at T1, the 15-min range midpoint; the last lot to T2), alert register → `playbook_alerts`; trades recorded through `order-manager` since P2a (2026-11-22), messages through it since P2b (2026-11-23) | **built, running** (sending since 2026-11-14 18:25; register on since 22:01; first live session 2026-11-16; `LEjjCOfb…` 2026-12-02 09:38 (lots by room); **`e4aCxyFT…` since 2026-12-05 15:09** - one trade at a time, never opens late; rollback version 16 = `LEjjCOfb…`; since 2026-12-12 19:39 it also runs while the trend holds a trade - one open trade per playbook, a risk-manager change only) | [README](../strategy-range-liquidity-sweep/README.md) |
 | `strategy-trend-pullback` | Lambda function | on an alert whose `day_trend` is up or down — the trend-day hold playbook; since P2b (2026-11-23) also on every tick while it holds a position: entries through `order-manager`, the decided trail after entry; since 2026-12-09 the VWAP entry check (index and future) and the score's lots | **built, running** (sending since 2026-11-11 16:56; shadow from 2026-11-09 22:33; `TNPmQWKJ…` 2026-12-02 09:38 (lots by room); `wfjjQNt1…` 2026-12-05 15:35 (the early protect); **`r5wmb68y…` since 2026-12-09 17:51** - the VWAP check + lots by score, rollback version 8 = `wfjjQNt1…`) | [README](../strategy-trend-pullback/README.md) |
+| `strategy-five-ema-short` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-12-20) — the 5 EMA short at the 15-min high / low, PDH and PDL: SL = the setup candle's high, target 1:2, 1 lot, its own one position; every step through `order-manager` | **built, live on paper** (`IS+TC7MH…` since 2026-12-20 13:20, connected 13:22; first session Mon 2026-12-21) | [README](../strategy-five-ema-short/README.md) |
 | `order-manager` | Lambda function | synchronous invoke, one signal per call — from the sweep (P2a, since 2026-11-22 22:16), trend and risk-manager (P2b, since 2026-11-23). The only writer of `position_master` and the only sender of trade messages. Since 2026-11-28 also the paper 1 ITM option (`OPTION_PAPER=on`, from Mon 2026-11-30) → `option_paper_position`, priced live from Dhan (data reads only), one option line on the message. Since 2026-12-01 it stores the risk manager's confidence score on each opening row (`position_master.confidence`) with one line on the entry message (record only until 2026-12-09; since then the line shows the VWAP part) | **built, running** (P1 2026-11-22 21:16 IST; the kept connection + 256 MB since 2026-11-23 15:32; `0b6JDpBs…` 2026-11-28 18:08; `S+ZcDcpZ…` 2026-12-01 08:52; **`/NbCNtDU…` since 2026-12-09 17:51** (the confidence line), rollback version 4 = `S+ZcDcpZ…`) | [README](../order-manager/README.md) |
 
 Everything above the divider exists and runs. See
@@ -369,8 +370,9 @@ entry of `run`, one dispatch each.
 
 **Every tick goes to `TICK_PLAYBOOKS`** (since 2026-11-14 18:28). `pattern-recorder`
 hands each tick over (`TICK_HANDOFF_ENABLED=on`, unset = off) and the manager sends it
-to `strategy-range-liquidity-sweep` whatever the regime, so an open sweep trade keeps
-being followed after the context changes; the playbook applies the entry cell itself.
+to `strategy-range-liquidity-sweep` — and, since 2026-12-20, to `strategy-five-ema-short` — whatever the
+regime, so an open trade keeps being followed after the context changes; each playbook applies its
+own entry rules.
 A playbook in `TICK_PLAYBOOKS` is taken out of alert routing, so it is never invoked
 twice for one candle. (That left the old `regime|bias` registry's one filled cell
 routing nothing; the registry was removed with bias on 2026-11-19.)
@@ -464,6 +466,25 @@ and a 15:10 hold outside the window). The offline recompute equalled the live
 log on all 5. The reference trade is 2026-11-06's PDH hold (n = 1) — not a
 calibration. The rules, the replay and the reference session are in its
 [README](../strategy-trend-pullback/README.md).
+
+### strategy-five-ema-short
+
+A short when price stretches above the 5 EMA at one of the four levels and gives way (Amar, 2026-12-20:
+its own playbook, shorts only, all four levels, target 1:2, 1 lot, paper).
+
+| | |
+|---|---|
+| Entry point | `handler.lambda_handler` |
+| Runtime | Python 3.14, zip package, 6 modules; 60 s, 256 MB |
+| Layers | `neon-db-driver`, `neon-access` |
+| Trigger | asynchronous invoke from `strategy-manager` on every 5-min tick (`TICK_PLAYBOOKS`), with the risk manager's mode in `run` |
+| Reads | today's closed 5-min index candles and the daily read from the payload; the last 75 candles of `candle_5min` before today, only while it holds nothing |
+| Writes | **no table itself** - its entry and exit go to `order-manager` |
+| Secrets | `/algo/neon/connection` |
+| Switch | `TELEGRAM_ENABLED=on`; unset = shadow (the trade is still recorded, the message only logged) |
+
+It decides nothing about when it runs or how much the day may lose: that is the risk manager's. Its rules,
+the checks and the deploy are in its [README](../strategy-five-ema-short/README.md).
 
 ## Planned
 

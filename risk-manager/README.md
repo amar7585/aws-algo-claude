@@ -24,6 +24,11 @@ section below): a new entry takes only the lots the room left under the ₹20,00
 **One open trade per playbook — DEPLOYED 2026-12-12 19:39:18 IST** (Amar: "we are going to implement that", "ok then
 go ahead"; section below): it replaced one trade at a time. Code `kLkaNbe5…`, rollback version 6 = `9gCgIbkB…`.
 
+**The 5 EMA short joined the tick playbooks on 2026-12-20 13:21:58 IST** (Amar: "yes, deploy the 5 EMA playbook for paper
+trading"): the setting `TICK_PLAYBOOKS=strategy-range-liquidity-sweep,strategy-five-ema-short` (it was unset; the code's default is
+the sweep alone). The code did not change; rollback = the setting removed, or version 7. It shares the day's limits with the
+other playbooks: 4 open, 8 trades a day, the ₹20,000 daily loss.
+
 ```
 pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Event, + run)--> strategy-manager --> playbooks
 ```
@@ -58,7 +63,7 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
     position carries that exit reason). From the 15:10 candle the time exit wins.
   - **Lots by the daily-loss room** (2026-12-02, section below): `max_lots` = (limit + the day's option result) //
     `loss_per_lot_rupees`; 0 = `exit_only` (`why: daily loss room ₹270 < one lot ₹2,392`).
-- **Run block:** tick playbooks (sweep) get a mode on every tick; alert playbooks (trend) on their alert, and on a
+- **Run block:** tick playbooks (the sweep, and the 5 EMA short since 2026-12-20) get a mode on every tick; alert playbooks (trend) on their alert, and on a
   tick only while they hold a position **entered on or before the tick's newest candle**, never `entry_exit`.
   Since 2026-12-01 every playbook's block also carries `confidence` (below); that key is optional. **Run v2
   (2026-12-02):** every block also carries `max_lots` (None = the rule is off), which the playbooks require - so

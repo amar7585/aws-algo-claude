@@ -31,6 +31,7 @@ flowchart TD
         OM["<b>order-manager</b><br/><i>sync, one signal per call<br/>the only writer of position_master</i>"]
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
         TREND["<b>strategy-trend-pullback</b><br/><i>invoked on day_trend up/down,<br/>and on ticks while it holds a position</i>"]
+        FIVE["<b>strategy-five-ema-short</b><br/><i>invoked on every 5-min tick<br/>since 2026-12-20, paper, 1 lot</i>"]
         REC["<b>pattern-recorder</b> v2.1, rules v2.2<br/><i>invoked on each 5-min tick<br/>live since 2026-11-09 16:04<br/>no Telegram since 2026-11-23</i>"] --> PEV[("pattern_events")]
         REC -->|"Event: each alert, once"| RM
         REC -->|"Event: every tick, last step"| RM
@@ -38,10 +39,12 @@ flowchart TD
         RM -->|"Event: payload + run"| MGR
         RM -.->|"kill switch on: closes"| OM
         MGR -->|"Event: every tick (TICK_PLAYBOOKS)"| SWEEP
+        MGR -->|"Event: every tick (TICK_PLAYBOOKS)"| FIVE
         MGR -->|"Event: day_trend up/down,<br/>a tick while it holds a position"| TREND
         SWEEP --> PAL[("playbook_alerts<br/><i>the alert register</i>")]
         SWEEP -->|"sync: entries + trade steps"| OM
         TREND -->|"sync: the entry, then its steps"| OM
+        FIVE -->|"sync: the entry, then its exit"| OM
         OM --> POS[("position_master<br/><i>the paper position record</i>")]
         OM --> OPT[("option_paper_position<br/><i>the paper 1 ITM option, since 2026-11-28</i>")]
         DHANR{{"Dhan data reads<br/><i>option chain, quotes - no order</i>"}} -.-> OM
@@ -51,6 +54,7 @@ flowchart TD
         OM -->|"the playbook's message, once"| TG5{{"Telegram"}}
         SWEEP --> LOG{{"CloudWatch log"}}
         TREND --> LOG
+        FIVE --> LOG
     end
 
     POLL["intraday-fno-poller<br/><i>its own cron, every 5 min<br/>09:36-15:31, 71x/day</i>"] --> PTBL[("fno_5m_snapshot<br/>fno_5m_leg")]
@@ -114,6 +118,7 @@ Read in clock order, a weekday looks like this:
 | on each v2.1 alert, once — and on every tick (since 2026-11-14); from `risk-manager` since 2026-11-23 | `strategy-manager` | **invoke** | nothing |
 | then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
+| on every tick, via `TICK_PLAYBOOKS` (since 2026-12-20) | `strategy-five-ema-short` | **invoke** | nothing itself: its entry and its exit go to `order-manager` (paper, 1 lot) |
 | on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once) |
 | 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it reads, writes nothing |
 | on failure only | `error-notifier` | log subscription | Telegram |
@@ -133,7 +138,8 @@ sentiment function, which measures and invokes the classifier, which writes the
 judgement and invokes the detector, which logs. The manager is invoked by
 `pattern-recorder`, once per v2.1 alert, and routes on the alert's `day_trend`
 (no-trend alerts route nowhere since 2026-11-19). Since 2026-11-14 the recorder also hands it every
-tick, which goes to `TICK_PLAYBOOKS` (the sweep) whatever the regime.
+tick, which goes to `TICK_PLAYBOOKS` (the sweep, and the 5 EMA short since 2026-12-20)
+whatever the regime.
 
 **Why chained rather than four crons.** Each step's input *is* the previous
 step's output. A cron on the sentiment function would have to guess how long
@@ -470,6 +476,12 @@ flowchart TD
     TGATE -->|"all pass"| TOUT{{"ENTRY through order-manager<br/><i>3 lots, stop on the trend-off line, T1 = entry + 2R,<br/>REJECTED outside entry_exit</i>"}}
     DT -->|"none"| NOSW(["nothing routed: the range playbook,<br/>the sweep, runs on every tick"])
 
+    TICKINV --> FIVE["strategy-five-ema-short (since 2026-12-20)<br/><i>the previous day's candles warm the 5 EMA up</i>"]
+    FIVE --> FHOLD{"holds its short?"}
+    FHOLD -->|"yes: SL, target 1:2<br/>or the forced exit"| OMX
+    FHOLD -->|"no: the newest candle breaks the low of a setup<br/>above the 5 EMA, near 15-min high/low, PDH or PDL"| FENT{{"ENTRY through order-manager<br/><i>1 lot, SL = the setup's high, target 1:2,<br/>REJECTED outside entry_exit</i>"}}
+    FHOLD -->|"no setup"| FDOWN(["stand down, naming the reason"])
+
     TICKINV --> SWEEP["strategy-range-liquidity-sweep<br/><b>asserts context_version</b>"]
     SWEEP --> OWN["today's CLOSED candles from the payload<br/>+ candle_daily for ATR + today's 15-min rows<br/><i>each candle judged by the row in force then</i>"]
     OWN --> DER["re-derive the session candle by candle"]
@@ -646,8 +658,9 @@ flowchart LR
     F11["strategy-trend-pullback"] --> LG11[/"log group"/]
     F12["order-manager"] --> LG12[/"log group"/]
     F13["risk-manager"] --> LG13[/"log group"/]
+    F14["strategy-five-ema-short"] --> LG14[/"log group"/]
 
-    LG1 & LG2 & LG3 & LG4 & LG5 & LG6 & LG7 & LG8 & LG9 & LG10 & LG11 & LG12 & LG13 -->|"subscription filter<br/>?ERROR ?Traceback<br/>?Task timed out<br/>?Unable to import"| EN["error-notifier"]
+    LG1 & LG2 & LG3 & LG4 & LG5 & LG6 & LG7 & LG8 & LG9 & LG10 & LG11 & LG12 & LG13 & LG14 -->|"subscription filter<br/>?ERROR ?Traceback<br/>?Task timed out<br/>?Unable to import"| EN["error-notifier"]
     EN --> TG(["Telegram"])
     EN -.->|"never subscribe<br/>its own log group"| EN
 
@@ -672,7 +685,7 @@ their failures appear. An unsubscribed `market-classifier` would stop the whole
 chain below it and no alarm would fire anywhere. (All nine groups, including the
 two new functions', are subscribed. `strategy-trend-pullback`'s has been since it
 was created, 2026-11-09 22:33; `order-manager`'s since 2026-11-22 and `risk-manager`'s
-since 2026-11-23, each from its creation.) A failed `order-manager` call raises in
+since 2026-11-23, each from its creation; `strategy-five-ema-short`'s since 2026-12-20, right after its first test.) A failed `order-manager` call raises in
 its caller too: the calls are synchronous, so the playbook's run fails, Lambda
 retries it, and the retry catches up the record without a second message. Since 2026-11-28 a
 Dhan failure in the option paper (an HTTP error, a missing strike or price, an expired token) raises

@@ -93,7 +93,9 @@ strategy-manager --(Event: context v4, one dispatch per playbook)--> the playboo
 pattern-recorder hands over every 5-min tick as well as its alerts. A tick payload carries `source`
 `pattern-recorder-tick`, a `tick` object and today's closed index candles.
 
-- **Ticks go to `TICK_PLAYBOOKS` whatever the regime.** Today that is `strategy-range-liquidity-sweep`. A
+- **Ticks go to `TICK_PLAYBOOKS` whatever the regime.** Today that is `strategy-range-liquidity-sweep`
+  and, since 2026-12-20 13:21 IST, `strategy-five-ema-short` (a setting only; the code did not change; rollback = the
+  setting without it, or version 3). A
   playbook that follows a trade after entry must keep running after the day's regime or trend changes, so it
   applies its own entry cell.
 - **Alert routing leaves the `TICK_PLAYBOOKS` out.** A tick with an alert does not run them twice.
@@ -223,7 +225,7 @@ fires. See CLAUDE.md.
 
 | Variable | Default | Why |
 |---|---|---|
-| `TICK_PLAYBOOKS` | *(unset)* | comma-separated; the playbooks every tick goes to, whatever the regime, and which alert routing then leaves out. Unset = no tick routing |
+| `TICK_PLAYBOOKS` | *(unset)* | comma-separated; the playbooks every tick goes to, whatever the regime, and which alert routing then leaves out. Unset = no tick routing. Each name needs its ARN in `invoke-playbooks`. Live: `strategy-range-liquidity-sweep,strategy-five-ema-short` |
 | `TREND_PLAYBOOKS` | *(unset)* | comma-separated; where a trend-day (`day_trend` up/down) alert goes. Unset = nowhere. Each name needs its ARN in `invoke-playbooks` |
 | `INVOCATION_TYPE` | `Event` | a slow playbook must not sit inside this timeout |
 | `MAX_PAYLOAD_BYTES` | 262144 | Lambda's asynchronous cap |

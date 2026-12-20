@@ -112,6 +112,8 @@ longer exist (Amar: "stick with the new flow"). `db.read_day_alerts` and the bri
 removed, and the section is now `TRADES`.
 - **Deployed 23:33:18 IST:** CodeSha256 `dpDRqL1Yye5Y1q56OwkfzBA2WCsChQqybQZqQvQDY10=`. `db`, `evening` and
   `handler` changed; the other 8 modules are byte-equal. Environment unchanged.
+- **2026-12-20 13:22 IST:** CodeSha256 `yHmxgIGm…`: the TRADES line calls the new `strategy-five-ema-short` trades `5 EMA`
+  (one entry in `evening.SHORT`; the other 10 modules are byte-equal; environment unchanged). Rollback: version 3 = `dpDRqL1Y…`.
 - **Rollback: version 2** = `z7gutlGe…` (the zip at commit `2fa58cf`). That code selects
   `pattern_events.telegram_sent_at`, dropped 2026-11-24. On a rollback without re-adding the column, its
   ALERTS section reads "missing" and logs an ERROR; the rest of the brief still goes out.
