@@ -13,6 +13,8 @@ entry and exit strategies (stop, target, exit conditions) and close their own po
                  2026-11-28 (Amar: "Option rupees", "₹20,000"): the paper option record's cash + open options at
                  their live marks, against daily_loss_limit_rupees - it replaced the point-lot check. A breach =
                  force_exit("DAILY LOSS EXIT") and no new trade for the rest of the day
+                 One playbook's own trades per day (2026-12-20, config.MAX_TRADES_PER_PLAYBOOK: the 5 EMA short 3): at its
+                 limit THAT playbook gets exit_only, the others are not touched
   modes          entry_exit | exit_only (with why) | force_exit (with the reason; no entries either)
   one trade      ONE OPEN TRADE PER PLAYBOOK (Amar 2026-12-12: "yes measure one open trade per playbook" ->
                  "we are going to implement that" -> "ok then go ahead"; it replaced the 2026-12-03 rule "only the
@@ -32,7 +34,8 @@ THAT playbook holds a trade).
 import datetime
 import decimal
 
-from config import NO_NEW_TRADE_FROM_CLOSE, RUN_VERSION, SESSION_CLOSE, TICK_SOURCE, TIME_EXIT_CANDLE
+from config import (MAX_TRADES_PER_PLAYBOOK, NO_NEW_TRADE_FROM_CLOSE, RUN_VERSION, SESSION_CLOSE, TICK_SOURCE,
+                    TIME_EXIT_CANDLE)
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 OPEN, WATCHING, CLOSED, REFUSED = "OPEN", "WATCHING", "CLOSED", "REFUSED"
@@ -183,6 +186,10 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
             if fn in held:                              # 2026-12-12: it holds a trade - no second one of its own
                 continue
             playbooks[fn] = dict(base, positions=_rows(positions, fn, newest))
+    for fn, limit in MAX_TRADES_PER_PLAYBOOK.items():   # 2026-12-20: its own trades per day; it still follows an open one
+        n = sum(p["playbook"] == fn and p["status"] != REFUSED for p in positions)
+        if n >= limit and playbooks.get(fn, {}).get("mode") == ENTRY_EXIT:
+            playbooks[fn].update(mode=EXIT_ONLY, why=f"max trades per day for this playbook {n}/{limit}")
     for fn in playbooks:
         playbooks[fn]["holding"] = fn in held           # 2026-12-12: per playbook - its own idea with no position is skipped
         playbooks[fn]["confidence"] = confidence

@@ -24,10 +24,11 @@ The 5 EMA short: price stretches above the 5 EMA at one of four levels, then giv
 3. **SL:** the setup candle's high. No trade if the entry close is already at or above it.
 4. **Target:** 1:2 ("make target 1:2 for now").
 5. **Size:** 1 lot ("lot 1 only").
-6. **Again:** every valid short is taken, also at a level that stopped one out earlier.
+6. **Again:** every valid short is taken, also at a level that stopped one out earlier, up to 3 trades a day (the risk
+   manager's limit, 2026-12-20).
 
-It is its own playbook with its own one position. It has no start time, trade count or loss limit: the risk manager owns when
-it runs, the 15:00 and 15:15 rules, the daily limits and the kill switch.
+It is its own playbook with its own one position. It holds no start time, trade count or loss limit itself: the risk manager
+owns when it runs, the 15:00 and 15:15 rules, the daily limits (its own 3 trades a day among them) and the kill switch.
 
 `signal_key` in `algo.position_master` holds the setup candle and the level(s), for example `1796270400|5EMA|pdh+orh|down`, so
 results can be read per level.

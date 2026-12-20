@@ -42,6 +42,11 @@ TIME_EXIT_CANDLE = datetime.time(15, 10)
 # session's close is on for the next session.
 SESSION_CLOSE = datetime.time(15, 30)
 
+# ONE PLAYBOOK'S OWN TRADES PER DAY (Amar 2026-12-20: "add 3 trades a day limit for 5ema and deploy"), on top of
+# risk_control's limits for all playbooks together. Counts that playbook's positions of the session, REFUSED ones left out.
+# A playbook not named here has no limit of its own.
+MAX_TRADES_PER_PLAYBOOK = {"strategy-five-ema-short": 3}
+
 INVOCATION_TYPE = os.environ.get("INVOCATION_TYPE", "Event")
 MAX_PAYLOAD_BYTES = 256 * 1024
 

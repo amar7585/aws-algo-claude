@@ -483,7 +483,8 @@ its own playbook, shorts only, all four levels, target 1:2, 1 lot, paper).
 | Secrets | `/algo/neon/connection` |
 | Switch | `TELEGRAM_ENABLED=on`; unset = shadow (the trade is still recorded, the message only logged) |
 
-It decides nothing about when it runs or how much the day may lose: that is the risk manager's. Its rules,
+It decides nothing about when it runs, how many trades it takes (3 a day) or how much the day may lose: that is the
+risk manager's. Its rules,
 the checks and the deploy are in its [README](../strategy-five-ema-short/README.md).
 
 ## Planned

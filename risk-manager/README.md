@@ -29,6 +29,18 @@ trading"): the setting `TICK_PLAYBOOKS=strategy-range-liquidity-sweep,strategy-f
 the sweep alone). The code did not change; rollback = the setting removed, or version 7. It shares the day's limits with the
 other playbooks: 4 open, 8 trades a day, the ₹20,000 daily loss.
 
+**The 5 EMA short takes at most 3 trades a day — DEPLOYED 2026-12-20 13:38:42 IST** (Amar: "add 3 trades a day limit for
+5ema and deploy"): `config.MAX_TRADES_PER_PLAYBOOK`, code `Orn2Tmst…`, rollback version 8 = `kLkaNbe5…` (only `config.py` and
+`rules.py` changed). After its 3rd trade that playbook gets `exit_only`: the open one is still followed, a later short is
+sent as REJECTED (`max trades per day for this playbook 3/3`) and stored REFUSED. The sweep and the trend are not touched;
+the 8 a day for all still applies on top. To change the number: the config line, then a deploy.
+
+- Checked offline: 10 cases (`test_five_limit.py`), and the whole chain with this package on 32 sessions (`prove_limit.py`):
+  trades equal the measured 3-a-day run on 32 of 32, decisions identical up to the 3rd short, 6 shorts refused.
+- Measured, the 5 EMA alone, 1 lot on the 1 ITM put after charges: 127 sessions 06-16..12-17, 3 a day ₹+5,738 (drawdown
+  ₹-19,795), 4 a day ₹-1,371 (₹-22,884), no limit ₹+919 (₹-21,798; never more than 5). From September (73 sessions):
+  ₹+18,691 / +14,703 / +14,615. All in `pattern-recorder/replay/out/five-ema-chain-2026-12-20/` (git-ignored).
+
 ```
 pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Event, + run)--> strategy-manager --> playbooks
 ```
@@ -57,7 +69,9 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
   - **daily loss** is in point-lots: realised + marked at the newest index close, each position divided by its own
     `lot_size` (500 point-lots = 32,500 point-units at the lot of 65). **Replaced by the option-rupee limit (₹20,000) on
     2026-11-28 18:08 IST (below); the point-lot check is removed from the code.**
-  - **A limit that binds** puts every playbook in `exit_only` (`why: max open positions 4/4` / `max trades per day
+  - **One playbook's own trades per day** (2026-12-20, `config.MAX_TRADES_PER_PLAYBOOK`: the 5 EMA short 3): counts that
+    playbook's non-REFUSED positions of the session; at its limit only that playbook gets `exit_only`.
+  - **A `risk_control` limit that binds** puts every playbook in `exit_only` (`why: max open positions 4/4` / `max trades per day
     8/8`): a would-be entry is still sent, headed REJECTED, and stored REFUSED; a sweep re-entry ends the watch.
   - **A loss breach** = `force_exit("DAILY LOSS EXIT")`, and the day stays off (while realised <= -limit, or once any
     position carries that exit reason). From the 15:10 candle the time exit wins.
