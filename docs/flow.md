@@ -405,6 +405,12 @@ once.
 fifteen-minute and 15:15 hourly bars have only just closed. Without a later run
 they would stay partial in the database permanently.
 
+**From 15:15 the index candles are not trading.** NSE's closing auction (since 2026-08-03) freezes the
+index: the 15:15 and 15:20 candles are flat and the 15:25 candle jumps to the official close. The loader stores
+them as they come. Whatever decides a trade leaves them out: every trade is out at the 15:10 candle's close, and PDH / PDL
+stop before 15:15. See
+[architecture.md](architecture.md#the-closing-auction-the-index-stops-at-1515).
+
 **The index is stored before the future is resolved.** Resolving the future
 costs an extra API call. If it fails, the exception still propagates — but the
 index candles are already committed rather than lost alongside it.

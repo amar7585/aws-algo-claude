@@ -489,12 +489,24 @@ the checks and the deploy are in its [README](../strategy-five-ema-short/README.
 
 ## Planned
 
-**Agreed with Amar on 2026-11-20, not built.** See [future-implementation.md](future-implementation.md) for:
-- the closing-auction rule for every playbook: no new trade after 15:00, any live trade out at 15:15. The sweep's interim is live since 2026-11-20 22:48;
-- a **risk manager**: one place for open trades, new-trade limits and the kill switch;
-- **trade management** (execution), which it reads positions from. That is a scope change, because this repo places no orders.
+**Nothing agreed is waiting to be built** (checked 2026-12-21). What is still open:
 
-**Since 2026-11-22 the paper-position plan is decided; P1, P2a, P2b and P3 are live by 2026-11-23.** See section 5 of [future-implementation.md](future-implementation.md):
+- **Dhan orders and Dhan's kill switch: parked 2026-11-28** (Amar: "we are doing paper trading"). Each needs its own approval; they would need a static IP (VPC + NAT + Elastic IP), not pursued.
+- **Market structure as its own playbook: on hold since 2026-11-30** (Amar: structure is a confirmation, not the decider). It is part of the confidence score instead.
+- **The futures' 15:30 / 15:35 candles: not decided.** F&O trades to 15:40, but every component stops at 15:30, so they are never stored. See [the closing auction](architecture.md#the-closing-auction-the-index-stops-at-1515).
+- **Backtesting** the playbooks under this architecture: neither agreed nor designed. `trading-algo/backtest/`
+  is its own runner, position tracker and report builder, and folding it in
+  would have tripled the scope of the round that built `strategy-manager` and the sweep.
+- **A `short-into-liquidity` playbook:** neither agreed nor designed. It exists only
+  as a skill, with no Lambda.
+
+### Agreed on 2026-11-20, live since 2026-11-23
+
+- **The closing-auction rule for every playbook:** no new trade after 15:00, any live trade out at 15:15. `risk-manager` owns both (P2b). The sweep had an interim of its own from 2026-11-20 22:48.
+- **The risk manager:** one place for open trades, new-trade limits and the kill switch.
+- **Trade management**, which it reads positions from: a paper record, written only by `order-manager`. This repo still places no orders.
+
+What was built, in order (section 5 of [future-implementation.md](future-implementation.md) has the decisions and the numbers):
 - P1: `order-manager` and `algo.position_master` (2026-11-22 21:16);
 - P2a: the sweep records every entered trade through it (2026-11-22 22:16);
 - P2b: `risk-manager` in front of strategy-manager with `risk_control`; trend follows its trades; every trade message goes through `order-manager` (2026-11-23, live from 17:22; first session 2026-11-25);
@@ -506,9 +518,9 @@ the checks and the deploy are in its [README](../strategy-five-ema-short/README.
 - **One open trade per playbook, deployed Sat 2026-12-12 19:39 IST** (Amar, after seeing both playbooks valid while one held a trade: "yes measure one open trade per playbook", "we are going to implement that", "ok then go ahead"): replaces one trade at a time - a playbook holding a trade (or a sweep watching) manages it and opens no other; the other playbook still runs and may open its own. risk-manager only (`kLkaNbe5…`, rollback version 6). Replayed on 18 clean + 10 live days: only 11-25 changes (the trend's 10:25 long, blocked by the watching sweep, +₹12,532); the live days identical. Runner section H checks it per playbook;
 - **Trend early protect, deployed Sat 2026-12-05 15:35 IST** (Amar, after 12-03's 12:00 short went 57 pts its way and bled to the loss limit: "if market move one way then the nearest swing or entry point", "Approve as planned", "Deploy now"): once a trend trade has moved 1.5 x the day's average 5-min candle its way, the stop goes to entry and then to any newer clear swing nearer to price, before +1R; from +1R as before. Measured on top of one trade at a time: +₹22,970 / 91 sessions [95% +2.9k, +54k], ≈ +₹26k with the live days. Runner section X checks it;
 - **VWAP entry check + lots by the confidence score, deployed 2026-12-09 17:51 IST** (Amar, after the 12-08 13:40 long below VWAP: "add vwap check to trend entry ... in both index as well as future use vwamp and allocate it in confidance score as well", "Option 2", "Yes, deploy"): pattern-recorder hands every candle with the index's and the future's session VWAP; the trend stands down unless the trigger candle closes beyond both; the score = structure + levels + VWAP (−3..+3) and gives the trend's lots (+3 → 3, 0..+2 → 2, below 0 → 1; still cut by the room; the sweep keeps 3). Judged losses first on clean data (Amar: "we need to focus on lossess not on profit"): 18 sessions 11-02..11-27 max drawdown −₹10,106 vs −₹11,816, worst trade −₹6,545 vs −₹8,851 (total +₹53,573 vs +₹70,507); 7 live days (index ₹) drawdown −₹7,468 vs −₹25,574, worst day −₹6,266 vs −₹14,800. Runner section V + L check it;
-- Dhan orders and Dhan's kill switch come last, each behind its own approval. **Parked 2026-11-28** (Amar: "we are doing paper trading"); they would need a static IP (VPC + NAT + Elastic IP), not pursued.
+- **The 5 EMA short, deployed Sun 2026-12-20 13:22 IST** on paper, 1 lot, with at most 3 trades a day of its own (risk-manager, 13:38 IST): see [strategy-five-ema-short](#strategy-five-ema-short).
 
-Earlier entries, neither agreed nor designed unless marked done:
+### Older entries, done
 
 - ~~Retire the sweep's old pieces~~ — **done 2026-11-19** (Amar: "we have enough
   validation"): the old ("current") rule set and its message tags removed
@@ -536,13 +548,6 @@ Earlier entries, neither agreed nor designed unless marked done:
   `intraday_sentiments.bias`, `daily_market_sentiment.bias` and the 09:35 brief.
   Needs a plan: which consumers drop it, what happens to the two columns and to
   `score`/`confidence`, and whether the brief keeps it.
-
-- **Backtesting** the playbooks under this architecture. `trading-algo/backtest/`
-  is its own runner, position tracker and report builder, and folding it in
-  would have tripled the scope of the round that built the two functions above.
-- **More playbooks.** Trend days route on `day_trend` to
-  `strategy-trend-pullback` (since 2026-11-09). The short-side `short-into-liquidity` setup exists only
-  as a skill, with no Lambda.
 
 ## Shared conventions
 

@@ -56,8 +56,8 @@ The schedule makes that test cheap. The test is what makes it *true*.
 ## snapshot_ts is the bar, not the clock
 
 `snapshot_ts` is the timestamp of the NEWEST bar Dhan returned, the forming one
-included — 10:00 for the 10:00
-run, 09:45 for the 09:50 run. `captured_at` holds the actual run time, so the
+included — 09:45 for the 09:45
+run, 10:00 for the 10:00 run. `captured_at` holds the actual run time, so the
 lag stays visible. Three things follow:
 
 - snapshots land on a clean 15-minute grid, 09:30 → 15:15, **and then 15:25**;
@@ -85,7 +85,7 @@ to today. Three consequences, all intended:
 | Situation | Baseline | Effect |
 |---|---|---|
 | Normal run | 15 minutes earlier | a 15-minute delta |
-| First run of a day (10:00) | **previous session's last snapshot** | deltas span the overnight gap |
+| First run of a day (09:45) | **previous session's last snapshot** | deltas span the overnight gap |
 | After a missed run | 30+ minutes earlier | a wider delta, no special handling |
 
 Because the window varies, `prev_snapshot_ts` is stored on every row. A reader

@@ -136,7 +136,7 @@ Since 2026-11-22 (see "Order" below), it starts as a **paper-mode position recor
 | **Index PDH/PDL can be auction prints** (17 of 76 sessions) | **done, live since 2026-12-20 19:27** (Amar: "Deploy tonight"). PDH/PDL are the previous day's high/low before 15:15 in `daily-market-sentiment` and `pattern-recorder` (rules v2.3). Kept as printed until then. Why: the future rarely traded at the auction price. See [the README](../daily-market-sentiment/README.md#pdh--pdl-without-the-closing-auction-2026-12-20) |
 | **F&O trades to 15:40**, but every component stops at 15:30, so the futures' 15:30 / 15:35 bars are never stored | separate decision, not taken |
 | Classifier and sentiment rows at 15:15 / 15:25, pattern-detector (log-only), the poller's basis at 15:20 / 15:25 | cosmetic: nothing acts on them after 15:00. No change |
-| [architecture.md](architecture.md) / [flow.md](flow.md) describing the freeze | not yet. This file is the record for now |
+| [architecture.md](architecture.md#the-closing-auction-the-index-stops-at-1515) / [flow.md](flow.md) describing the freeze | **done 2026-12-21** |
 
 ## Order (decided by Amar 2026-11-22: "B: paper first")
 

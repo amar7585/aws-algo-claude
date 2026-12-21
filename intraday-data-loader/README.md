@@ -25,7 +25,7 @@ One rule decides it:
 
 | Run | Fetches |
 |---|---|
-| 10:00, 10:30, 10:45, … — every quarter hour that is not `H:15` | 5-min, 15-min |
+| 09:45, 10:00, 10:30, 10:45, … — every quarter hour that is not `H:15` | 5-min, 15-min |
 | 10:15, 11:15, 12:15, 13:15, 14:15, 15:15 | 5-min, 15-min, 60-min |
 | **15:35** (closing sweep) | all three, always |
 | an off-grid manual invoke, 10:07 say | 5-min — the fallback, so an ad-hoc call still does something |
@@ -51,8 +51,8 @@ just closed. With no later run they would sit **partial in the database
 forever**, quietly corrupting any end-of-day read. The sweep fetches all three
 intervals and finalises them.
 
-**Why a 10:00 start loses nothing.** Each fetch covers the whole session, so the
-10:00 run picks up the 09:15/09:30/09:45 fifteen-minute bars and the 10:15 run
+**Why a 09:45 start loses nothing.** Each fetch covers the whole session, so the
+09:45 run picks up the 09:15 and 09:30 fifteen-minute bars and the 10:15 run
 picks up the 09:15 hourly bar.
 
 ## Numbers from the first run

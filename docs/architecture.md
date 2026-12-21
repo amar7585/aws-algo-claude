@@ -200,6 +200,31 @@ rather than the run clock, which also makes a repeated invocation idempotent.
 ABB on 2026-09-11 and wrote 204 ABB candles labelled NIFTY. Always query on the
 pair.
 
+## The closing auction: the index stops at 15:15
+
+Since **2026-08-03** NSE ends the cash session with a closing auction. The NIFTY stocks stop continuous
+trading at 15:15, so the index has nothing to move on until the official close lands. In the 5-min index candles
+(measured 2026-11-20, on the 76–77 sessions since 08-03):
+
+- **15:15 and 15:20 are flat** (high = low) on 153 of 154 candles; before 08-03, on 0 of 68.
+- **15:25 jumps to the official close**: a median 24.9 points, at most 201. The future does not follow it (on
+  08-03 the index rose 201 while the future moved −1), so it is a price nobody traded.
+
+Candles are stamped at their start, so **the 15:10 candle's close is the 15:15 price** and the last one that was
+traded. The candles are stored as Dhan sends them, the auction included. Leaving it out is each reader's job:
+
+| Reader | What it does |
+|---|---|
+| `risk-manager` | no new trade on a candle that closes at or after 15:00; every open trade out at the 15:10 candle's close (`TIME EXIT`), for every playbook |
+| `daily-market-sentiment`, `pattern-recorder` | PDH / PDL are the previous day's high / low **before 15:15** (since 2026-12-20). `pd_close` stays the official close |
+| `pattern-recorder` | from 15:15 the future keeps trading while the index stands still, so it keeps the 15:10 basis |
+| `session_observations` | a row still open at the end of the day is scored at the 15:10 candle's close (since 2026-11-23) |
+| the 15-min rows at 15:15 and 15:25, `pattern-detector` | unchanged: they still read the frozen candles, and nothing acts on them after 15:00 |
+
+**Not stored:** F&O trades to 15:40, but every component stops at 15:30, so the futures' 15:30 and 15:35
+candles are missing. Whether to store them is not decided. The full measurement and the replay behind the 15:15 exit are in
+[future-implementation.md](future-implementation.md#1-the-closing-auction-rule-for-every-playbook).
+
 ## Invariants
 
 These hold across the whole system and are the reason it is built this way.

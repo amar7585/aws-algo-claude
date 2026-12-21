@@ -29,13 +29,14 @@ BEGIN;
 -- event_ts is the 5-minute candle where the pattern was spotted on the chart,
 -- NOT rounded to the sentiment snapshot grid — nearest_snapshot_ts links to
 -- the closest algo.intraday_market_sentiment row for feature lookup, and is
--- NULL when the pattern falls before the first snapshot of the day (10:00 -
--- see intraday-market-sentiment/README.md; nothing is captured 09:15-09:55).
+-- NULL when the pattern falls before the first snapshot of the day (09:45 -
+-- see intraday-market-sentiment/README.md; it was 10:00 until 2026-09-18).
 --
 -- RESOLUTION IS DATA-DRIVEN, NOT A FIXED WINDOW. A pattern's outcome is
 -- measured against whatever candle/signal actually closed the leg it opened -
--- the next reversal spotted on the same session, or the 15:25 close if the
--- session ends before one shows up (INTRADAY ONLY: no row's resolved_ts
+-- the next reversal spotted on the same session, or the 15:10 candle's close if
+-- the session ends before one shows up (later index candles are the closing
+-- auction; it was the 15:25 close until 2026-11-23) (INTRADAY ONLY: no row's resolved_ts
 -- crosses to a different day). resolved_ts/resolved_price are NULL until
 -- that next point is known, at which point forward_return_pct is filled in.
 -- This is deliberately not "N bars later": a fixed N would average a 10-minute
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS algo.session_observations (
     security_id           text    NOT NULL,
     instrument_type       text    NOT NULL,
     event_ts              bigint  NOT NULL,   -- candle where the pattern was spotted
-    nearest_snapshot_ts   bigint,             -- algo.intraday_market_sentiment row for features; NULL before 10:00
+    nearest_snapshot_ts   bigint,             -- algo.intraday_market_sentiment row for features; NULL before 09:45
 
     pattern_type           text    NOT NULL,   -- 'orb_sweep' | 'hammer' | 'shooting_star' | 'double_top' | 'double_bottom' | ...
     price_at_event         numeric NOT NULL,
