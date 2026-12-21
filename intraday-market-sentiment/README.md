@@ -35,23 +35,33 @@ records. Two other reads are of morning tables written for this session by
 manager) and, since 2026-11-12, the width profile the last 30 minutes are
 judged against.
 
-## The five-minute offset is the point
+## The snapshot uses the candle that is still forming
 
-Runs follow the loader at 09:45, 10:00 … 15:30 plus the 15:35 sweep — the loader's
-boundary. At each of those moments a 5-minute bucket has *just closed*, so the
-bar the snapshot describes is final.
+Runs follow the loader at 09:45, 10:00 … 15:30 plus the 15:35 sweep. At each
+quarter hour a 5-minute candle has *just opened*, and the snapshot describes
+that one (`sentiment.newest_bar`, since 2026-09-13; before that it was the last
+finished candle). So the row carries the live price, and it joins straight to
+the `candle_5min` row with the same stamp, which `intraday-data-loader`
+completes at its next run. The 15:30 and 15:35 runs find no 15:30 candle and
+describe the finished 15:25 one.
 
-That matters because **nothing this function writes is ever partial**.
-`intraday-data-loader` stores the in-progress bucket on purpose and corrects it
-by primary key on a later pass; a snapshot row is never revisited, so a partial
-bar written here would be wrong forever with nothing to correct it. The bar is
-chosen by the same test that README documents for reading `candle_5min`:
+A snapshot row is not corrected later, so what it takes from an unfinished
+candle matters:
+
+| Read | From |
+|---|---|
+| `spot`, `fut_price`, `vix` | the forming candle's close, which is the live price |
+| `fut_oi` | the forming candle's open interest |
+| day high / low, VWAP, the opening range | every candle of the day; a seconds-old one barely moves them |
+| `last_bar_volume`, `volume_vs_avg`, `recent_range_*` | **closed candles only** |
+
+The forming candle's own high, low and volume are near-empty and are never used
+on their own. "Closed" is the test the
+[loader's README](../intraday-data-loader/README.md) gives for reading `candle_5min`:
 
 ```
 a bar is closed  iff  candle_ts + interval_seconds <= now
 ```
-
-The schedule makes that test cheap. The test is what makes it *true*.
 
 ## snapshot_ts is the bar, not the clock
 
@@ -60,8 +70,9 @@ included — 09:45 for the 09:45
 run, 10:00 for the 10:00 run. `captured_at` holds the actual run time, so the
 lag stays visible. Three things follow:
 
-- snapshots land on a clean 15-minute grid, 09:30 → 15:15, **and then 15:25**;
-- a re-run at 09:36 **overwrites** its own row rather than adding a near-duplicate;
+- snapshots land on a clean 15-minute grid, 09:45 → 15:15, **and then 15:25**;
+- a re-run within the same five minutes, at 09:47 say, **overwrites** its own row
+  rather than adding a near-duplicate;
 - the previous-snapshot lookup is exact rather than approximate.
 
 **The last snapshot of a day is 15:25, not 15:30.** A session's final 5-minute

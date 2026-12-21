@@ -189,10 +189,13 @@ correcting it by primary key on a later pass. A reader tells a closed bar from a
 forming one with `candle_ts + interval_seconds <= now`; everything older than
 the newest bar is final, so replay is unaffected.
 
-The two **sentiment** tables are the deliberate opposite: a snapshot row is
-never revisited, so `intraday-market-sentiment` reads only closed bars and
-nothing it writes is ever partial. Its `snapshot_ts` is the closed bar itself
-rather than the run clock, which also makes a repeated invocation idempotent.
+The two **sentiment** tables work differently: a snapshot row is not corrected
+later. `intraday-market-sentiment` stamps it with the newest bar, the forming one
+included, and takes the live price from that bar's close; its own high, low and
+volume are near-empty and never used on their own
+([details](../intraday-market-sentiment/README.md#the-snapshot-uses-the-candle-that-is-still-forming)).
+`snapshot_ts` is that bar rather than the run clock, so a repeated invocation
+within the same five minutes overwrites its own row.
 
 **`security_id` alone is not an identity.** 19 security_ids carry more than one
 `instrument_type` — `13` is both NIFTY (`IDX_I`/`INDEX`) and ABB
