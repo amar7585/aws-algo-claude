@@ -11,7 +11,7 @@ deterministic to read.
 
 | Component | Status |
 |---|---|
-| [instrument-master-loader](instrument-master-loader/README.md) | **running** — 15,463 instruments, monthly |
+| [instrument-master-loader](instrument-master-loader/README.md) | **running** — monthly, 16,656 instruments in the 2026-12-01 load |
 | [auth-dhan-broker](auth-dhan-broker/README.md) | **running** — TOTP token to SSM, weekdays 07:30 Mon → 08:30 Fri; also the holiday gate that arms the day's schedules |
 | [trading-calendar](trading-calendar/README.md) | **live** — `algo.trading_holiday`, all 16 NSE holidays for 2026 |
 | [daily-market-sentiment](daily-market-sentiment/README.md) | **running** — daily candles + daily read + the morning brief, weekdays 09:35; the evening brief, 15:45 (since 2026-11-23). Since 2026-12-20 PDH / PDL leave out the closing auction |
