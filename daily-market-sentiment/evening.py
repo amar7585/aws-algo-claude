@@ -9,10 +9,13 @@ touches the daily read, candle_daily or the width profile (decision E2), and the
 brief itself is not stored (E3: every number is re-derivable from the tables).
 
 THE SECTIONS, in order:
-  CLOSE         the official close (the 15:25 auction candle) against PDC, the
-                15:15 price (the 15:10 candle - the last continuously traded
-                price), the day range against ADR, the open, the 15-min range and
-                where the close sits against it
+  LAST PRICE    the index at 15:30 (the 15:25 candle) against PDC, the 15:15 price
+                (the 15:10 candle), the day range against ADR, the open, the 15-min
+                range and where the last price sits against it. NOT the official
+                close: since 2026-12-07 NSE's closing auction runs after 15:30, and
+                its price is not available at 15:45 (Dhan's daily endpoint lags a
+                session, dhan.py) - tomorrow's morning brief has it. Until 12-04
+                the auction ran from 15:15 and the 15:25 candle held the close
   VIX           the last closed 5-min VIX candle against the previous daily close.
                 The official daily close is not available at 15:45: Dhan's daily
                 endpoint lags a session (dhan.py)
@@ -27,8 +30,9 @@ THE SECTIONS, in order:
                 sweep) with lot-points; trend trades are recorded from P2b. The
                 ALERTS count (raw pattern alerts sent to Telegram) was dropped
                 2026-11-23 with those alerts (Amar: "stick with the new flow")
-  NEXT SESSION  PDH / PDL / PDC for tomorrow (PDH / PDL without the closing auction,
-                as tomorrow's daily read stores them), and the next weekly expiry
+  NEXT SESSION  PDH / PDL for tomorrow (cut at 15:15, as tomorrow's daily read stores
+                them), and the next weekly expiry. No PDC: the official close is
+                not out yet
   SYSTEM        what was stored today: 5-min candles, 15-min rows, 5-min snapshots
 ASCII only, like every message this repo sends.
 
@@ -50,19 +54,19 @@ THE INPUTS (a dict; any value may be an Exception - its section then reads
 from brief import Missing, _need, adr, day_label, n0, n2, oi_m, open_levels, unfilled_fvgs
 from pd_levels import pre_auction_levels
 
-AUCTION_CANDLE = "15:25"   # the closing auction lands in this candle (NSE, since 2026-08-03)
-LAST_LIVE_CANDLE = "15:10"  # its close is the 15:15 price - the last continuously traded one
+LAST_CANDLE = "15:25"       # its close is the 15:30 price, the last of continuous trading (NSE, since 2026-12-07)
+CANDLE_TO_1515 = "15:10"    # its close is the 15:15 price
 SHORT = {"strategy-range-liquidity-sweep": "sweep", "strategy-trend-pullback": "trend", "strategy-five-ema-short": "5 EMA"}
 
 
 def _day(x):
-    """(bars, high, low, official close, 15:15 price, final) - final = the auction candle is stored."""
+    """(bars, high, low, last price, 15:15 price, final) - final = the day's last candle is stored."""
     bars = _need(x, "bars")
     if not bars:
         raise Missing("no 5-min candle stored today - did the market open?")
     hm = x["ist_hm"]
-    final = any(hm(b["ts"]) == AUCTION_CANDLE for b in bars)
-    live = [b for b in bars if hm(b["ts"]) <= LAST_LIVE_CANDLE]
+    final = any(hm(b["ts"]) == LAST_CANDLE for b in bars)
+    live = [b for b in bars if hm(b["ts"]) <= CANDLE_TO_1515]
     return (bars, max(b["high"] for b in bars), min(b["low"] for b in bars), bars[-1]["close"],
             live[-1]["close"] if live else None, final)
 
@@ -78,12 +82,13 @@ def section_close(x):
         pos = (close - dl) / rng
         where = " (top tenth of the day range)" if pos >= 0.9 else " (bottom tenth of the day range)" if pos <= 0.1 else ""
     hm = x["ist_hm"]
-    head = (f"CLOSE {n2(close)}{where} vs PDC {n2(pdc)}: {chg:+,.2f} pts / {chg / pdc * 100:+.2f}%" if final else
-            f"CLOSE not final - the {AUCTION_CANDLE} candle is not stored yet; last stored {hm(bars[-1]['ts'])} "
+    head = (f"LAST PRICE 3:30 PM {n2(close)}{where} vs PDC {n2(pdc)}: {chg:+,.2f} pts / {chg / pdc * 100:+.2f}%" if final else
+            f"LAST PRICE not final - the {LAST_CANDLE} candle is not stored yet; last stored {hm(bars[-1]['ts'])} "
             f"candle closed {n2(close)} ({chg:+,.2f} vs PDC {n2(pdc)})")
     lines = [head]
     if p1515 is not None:
-        lines.append(f"  15:15 price {n2(p1515)} (last traded candle - the closing auction sets the rest)")
+        lines.append(f"  15:15 price {n2(p1515)}")
+    lines.append("  the official close is set by the auction after 3:30 PM - tomorrow's morning brief has it")
     try:
         vs_adr = f" = {rng / adr(daily, x['adr_sessions']) * 100:.0f}% of ADR{x['adr_sessions']}"
     except Missing:
@@ -93,11 +98,11 @@ def section_close(x):
     if len(orb) == 3:
         oh, ol = max(b["high"] for b in orb), min(b["low"] for b in orb)
         side = "above" if close > oh else "below" if close < ol else "inside"
-        orb_txt = f" | 15-min range {n2(ol)} - {n2(oh)}, closed {side} it"
+        orb_txt = f" | 15-min range {n2(ol)} - {n2(oh)}, ended {side} it"
     lines.append(f"  day range {n2(dl)} - {n2(dh)} ({rng:,.0f} pts{vs_adr}) | open {n2(bars[0]['open'])}{orb_txt}")
     if not final:
-        x.setdefault("_late", []).append(("CLOSE", f"the {AUCTION_CANDLE} auction candle is not stored - "
-                                                   f"the close is not final"))
+        x.setdefault("_late", []).append(("LAST PRICE", f"the {LAST_CANDLE} candle is not stored - "
+                                                        f"the last price is not final"))
     return lines
 
 
@@ -196,13 +201,13 @@ def section_trades(x):
 
 
 def section_next(x):
-    bars, dh, dl, close, _, final = _day(x)
+    bars, dh, dl, _, _, final = _day(x)
     pdh, pdl, problem = pre_auction_levels(bars)
     if problem:  # tomorrow's daily read would fall back the same way (handler.previous_day_levels)
         pdh, pdl = dh, dl
         x.setdefault("_late", []).append(("NEXT SESSION", f"PDH / PDL are the whole day's, closing auction "
                                                           f"included: {problem}"))
-    lines = [f"NEXT SESSION  PDH {n2(pdh)} | PDL {n2(pdl)} | PDC {n2(close)}" + ("" if final else " (close not final)")]
+    lines = [f"NEXT SESSION  PDH {n2(pdh)} | PDL {n2(pdl)}" + ("" if final else " (not final)")]
     c = x.get("chain")
     if isinstance(c, dict) and c.get("expiries"):
         nxt = [d for d in c["expiries"] if d > x["today"]]
@@ -220,7 +225,7 @@ def section_system(x):
             + (f" (+{f15} option rows)" if isinstance(f15, int) else "") + f" | 5-min option snapshots {len(snaps)}"]
 
 
-SECTIONS = (("CLOSE", section_close), ("VIX", section_vix), ("LEVELS", section_levels), ("OPTION CHAIN", section_chain),
+SECTIONS = (("LAST PRICE", section_close), ("VIX", section_vix), ("LEVELS", section_levels), ("OPTION CHAIN", section_chain),
             ("THE DAY'S READ", section_read), ("TRADES", section_trades), ("NEXT SESSION", section_next),
             ("SYSTEM", section_system))
 BLANK_AFTER = ("VIX", "LEVELS", "OPTION CHAIN", "TRADES")
@@ -228,8 +233,8 @@ BLANK_AFTER = ("VIX", "LEVELS", "OPTION CHAIN", "TRADES")
 
 def build(inputs):
     """(text, missing): every section in its own guard - a missing input becomes a
-    "missing" line and an entry in `missing`, never an exception. A CLOSE that is
-    not final (the auction candle not stored yet) is also listed in `missing`."""
+    "missing" line and an entry in `missing`, never an exception. A LAST PRICE that
+    is not final (the 15:25 candle not stored yet) is also listed in `missing`."""
     x = dict(inputs)
     today = x["today"]
     lines = [f"NIFTY EVENING BRIEF - {day_label(today)} {today:%Y}", ""]

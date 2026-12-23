@@ -789,7 +789,7 @@ The plan is in the side-session notes, `p2a-build-plan-2026-11-22.md`.
 **What it does:**
 - Every trade the playbook **entered** (the gated ideas that sent `SWEEP SIGNAL`, never the register's `blocked` rows) is also recorded in `algo.position_master`.
 - It goes through [`order-manager`](../order-manager/README.md): synchronous, one signal per call, `message: null`.
-- **The messages stay this playbook's own, word for word.**
+- **The messages stay this playbook's own, word for word** — until 2026-12-23 10:53 IST; since then `order-manager` writes the phone message itself ([order-manager/phone.py](../order-manager/phone.py)) and this text is only its fallback.
 - **Order each run:** derive → messages → **record** → register.
 
 | Sweep step | `order-manager` signal |

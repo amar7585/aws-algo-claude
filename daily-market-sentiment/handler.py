@@ -50,6 +50,7 @@ from neon_access import (
 )
 
 import brief as brief_lib
+import phone as phone_lib
 import chain as chain_lib
 import evening as evening_lib
 import width_profile
@@ -76,6 +77,7 @@ from db import (
     load_daily_candles,
     read_day_bars,
     read_day_positions,
+    read_day_trade_results,
     read_day_sentiments,
     read_day_snapshots,
     read_prev_session_snapshot,
@@ -236,7 +238,18 @@ def morning_brief(conn, client, nifty, vix, today, nifty_daily, vix_daily, openi
         "adr_sessions": ADR_SESSIONS,
         "vix_rank_sessions": VIX_RANK_SESSIONS,
     }
-    return brief_lib.build(inputs)
+    text, missing = brief_lib.build(inputs)
+    return phone_layout(phone_lib.morning, inputs, text, "morning"), missing
+
+
+def phone_layout(layout, inputs, text, which):
+    """The phone layout (phone.py, 2026-12-21) around the brief's full text; if the layout fails, the full text goes
+    alone, logged at ERROR (error-notifier reports it) - a layout problem never costs the brief."""
+    try:
+        return layout(inputs, text)
+    except Exception as exc:  # noqa: BLE001 - reported, and the brief still goes
+        logger.error("%s brief: the phone layout FAILED - the plain brief is sent instead: %s", which, exc, exc_info=True)
+        return text
 
 
 def report_missing(missing, mode):
@@ -294,10 +307,11 @@ def evening_brief(conn, client, nifty, vix, today):
         "fno15_rows": _eguard(count_day_fno_rows, conn, nifty, day_start),
         "chain": _eguard(fetch_chain, client, nifty, today, fallback),
         "positions": _eguard(read_day_positions, conn, day_start),
+        "trade_results": _eguard(read_day_trade_results, conn, day_start),
         "adr_sessions": ADR_SESSIONS,
     }
     text, missing = evening_lib.build(inputs)
-    return text, missing, inputs
+    return phone_layout(phone_lib.evening, inputs, text, "evening"), missing, inputs
 
 
 def evening_run(event, today):

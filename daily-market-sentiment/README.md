@@ -35,6 +35,54 @@ is not persisted as a series.
    daily read or the brief, and it still fails the run so error-notifier reports
    it before the first intraday run at 09:45 needs it. See below.
 
+## The phone layout of the two briefs — BUILT 2026-12-22, DEPLOYED Wed 2026-12-23 10:53 IST (CodeSha256 `pb7tmDf4…`, rollback = version 5)
+
+Amar 2026-12-21: "there are too many messages and not giving proper info, it's crowded with other messages, I need to
+reformat all the messages" -> "Build and test" (2026-12-22). With the trade messages (order-manager) and the error alert's
+first line (error-notifier).
+
+- **[phone.py](phone.py)** (pure) puts the few lines traded on at the top; the whole brief as `brief.build` /
+  `evening.build` writes it follows inside Telegram's tap-to-open block (`<blockquote expandable>`: its first lines
+  show until tapped). Nothing is dropped and the two builders are unchanged.
+- **Morning top:** date and time; the open, its gap and price now; the first 15-min candle; a price ladder high to low
+  (call wall, PDH, 15-min high, previous close, max pain, put wall, **now ◀**, 15-min low, PDL), monospaced; the
+  straddle's expected range; VIX with its % move; "Expiry today" on an expiry day.
+- **Evening top:** the last price at 3:30 PM, its change and % against the previous official close (near the day's high /
+  low when in the top / bottom tenth); the day range; **the day's trades in rupees after charges** (each trade, the total, how many won) from the paper options;
+  tomorrow's PDH / PDL, and "(expiry day)" when the next weekday is the weekly expiry.
+- **"Last price 3:30 PM", not "close" (2026-12-23):** since Mon 2026-12-07 NSE's closing auction runs after 15:30, so the
+  15:25 candle is the last traded price and the official close comes later (Dhan's daily candle, the next morning's
+  "Prev close"). On the 11 sessions 12-07..12-21 the two differ by 2 to 80 points. The full brief says the same: "LAST
+  PRICE 3:30 PM", and its NEXT SESSION line no longer prints a PDC.
+- **New read:** `db.read_day_trade_results` (position_master LEFT JOIN option_paper_position, the session's rows).
+  READ ONLY, like the rest of the evening run.
+- A top line whose input is missing is left out (the full brief below still says "missing", logged at ERROR as before).
+  **If phone.py raises** the full brief goes alone, logged at ERROR. Telegram's **HTML mode**; a Telegram HTTP 400 sends
+  the same words once more as plain text, logged at ERROR. The failure lines ("the brief FAILED", "the run FAILED") and
+  the old daily-read fallback stay plain text.
+- Kept under Telegram's 4,096 characters: the full brief is cut, with a note, if the two together would pass ~3,900.
+
+The 2026-12-21 evening top, rebuilt offline:
+
+```
+🌙 NIFTY · Mon 21 Dec
+Last price 3:30 PM: 25,554 (-175, -0.68%), near the day's low
+Day range 25,533 to 25,761
+Trades -₹2,784 · 4 trades, 2 won
+❌ 10:15 Trend short -₹2,331
+❌ 12:20 Trend short -₹2,739
+✅ 1:35 5 EMA short +₹1,316
+✅ 2:15 Trend short +₹971
+Tomorrow (expiry day)
+PDH 25,761 · PDL 25,533
+More: option chain, VIX, levels filled, day trend, system check   (tap to open: the whole brief)
+```
+
+**Tested offline 2026-12-22** (`pattern-recorder/replay/out/message-format-2026-12-21/`): the 12-21 briefs rebuilt from
+the stored day (`preview_1221.py`); the layout fallback and the HTML / 400 sends (`test_phone_unit.py`). **2026-12-23:** `test_briefs.py`
+rebuilt both briefs for all 16 sessions 12-01..12-22 from Neon (read-only): ALL PASS. One sample of each brief was sent
+to Telegram and accepted as HTML.
+
 ## PDH / PDL without the closing auction (2026-12-20)
 
 **LIVE since 2026-12-20 19:27:18 IST** (Amar "Deploy tonight"): CodeSha256 `DFSCBT7E…` (`pd_levels.py` new; `handler`,
@@ -126,13 +174,13 @@ daily read, no width profile) and the brief itself is not stored (every number i
 
 | section | from | what it says |
 |---|---|---|
-| CLOSE | `candle_5min` (today) + `candle_daily` | the official close (the 15:25 auction candle) vs PDC; the 15:15 price (the 15:10 candle, the last continuously traded one); the day range vs ADR10; the open; the 15-min range and where the close sits against it. **No 15:25 candle stored yet: "CLOSE not final"** (and the gap is logged at ERROR) |
+| LAST PRICE ("CLOSE" until 2026-12-23) | `candle_5min` (today) + `candle_daily` | the 15:30 price (the 15:25 candle) vs PDC - not the official close, which the auction sets after 15:30 (since 2026-12-07); the 15:15 price (the 15:10 candle); the day range vs ADR10; the open; the 15-min range and where the last price sits against it. **No 15:25 candle stored yet: "LAST PRICE not final"** (and the gap is logged at ERROR) |
 | VIX | **live**: the latest closed VIX 5-min candle | vs the previous official close (`candle_daily` VIX). The official close of today is not available at 15:45 - the daily endpoint lags a session |
 | LEVELS FILLED TODAY | `candle_daily`, every stored session | the open daily highs / lows (the morning brief's definition) that today traded through; a daily FVG formed today; FVGs filled today |
 | OPTION CHAIN | the first stored 5-min snapshot -> **the chain read live** | ATM, call wall and put wall **with the OI at each**, max pain, PCR on the current weekly expiry (EXPIRY TODAY). If the read fails: the last stored snapshot, marked, and logged at ERROR |
 | THE DAY'S READ | `intraday_sentiments` | day_trend through the day's 15-min rows |
 | TRADES | `position_master` | the day's paper positions with lot-points (P2a: the sweep). Trend-playbook trades are recorded from P2b. **The ALERTS count was dropped 2026-11-23** with the raw pattern alerts (Amar: "remove completely those messages from code ... stick with the new flow"); `pattern_events` is no longer read. Deployed 2026-11-23 23:33:18 IST, see below |
-| NEXT SESSION | the day + the expiry list | PDH / PDL / PDC for tomorrow (PDH / PDL [without the closing auction](#pdh--pdl-without-the-closing-auction-2026-12-20)), and the next weekly expiry |
+| NEXT SESSION | the day + the expiry list | PDH / PDL for tomorrow ([cut at 15:15](#pdh--pdl-without-the-closing-auction-2026-12-20)), and the next weekly expiry. No PDC since 2026-12-23: the official close is not out at 15:45 |
 | SYSTEM | counts | 5-min candles, 15-min rows (+ option rows), 5-min option snapshots stored today |
 
 **2026-11-23: the ALERTS line dropped.** It counted the raw pattern alerts sent to Telegram, which no
@@ -225,6 +273,9 @@ Verified offline 2026-11-12: the builder equals the measurement's normal on all
 ```
 handler.py       entry point and orchestration
 brief.py         the morning brief, every line pure (2026-11-22)
+evening.py       the evening brief, every line pure (2026-11-23)
+pd_levels.py     PDH / PDL without the closing auction (2026-12-20)
+phone.py         the phone layout of both briefs, pure (live since 2026-12-23)
 chain.py         option-chain aggregates - VERBATIM COPY of intraday-fno-poller/chain.py
 config.py        this function's tunables
 params.py        the Dhan token and Telegram config

@@ -51,7 +51,7 @@ flowchart TD
         DHANR -.->|"one batched quote<br/>while an option is open"| RM
         POS -.today's positions.-> RM
         OPT -.today's option rows.-> RM
-        OM -->|"the playbook's message, once"| TG5{{"Telegram"}}
+        OM -->|"the trade message, once"| TG5{{"Telegram"}}
         SWEEP --> LOG{{"CloudWatch log"}}
         TREND --> LOG
         FIVE --> LOG
@@ -566,7 +566,8 @@ point-lots on the index until 2026-11-28; since then it is **₹20,000 on the pa
 (cash so far + every open option at its live price, one batched Dhan quote; a quote failure raises,
 so that tick runs no playbook). The playbooks keep their own stops and targets
 and apply them first. Every entry and step then goes to `order-manager`, which records it and
-sends the playbook's own text once: a retried or late tick catches up what the record lacks and
+sends one phone message for it (its own layout since 2026-12-23 10:53 IST, the playbook's text
+before that): a retried or late tick catches up what the record lacks and
 never sends a message twice. Since 2026-11-28 (live since Mon 2026-11-30) an applied step that
 changes quantity also buys or sells the paper 1 ITM option in the same transaction (CE one strike
 below ATM for a long, PE one strike above for a short; nearest weekly, the next on its expiry day)

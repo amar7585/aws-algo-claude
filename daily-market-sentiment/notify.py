@@ -2,6 +2,7 @@
 
 import json
 import logging
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -46,13 +47,13 @@ def format_brief(instrument, sentiment):
     return "\n".join(lines)
 
 
-def send_telegram(text):
-    token, chat_id = read_telegram_config()
-    payload = urllib.parse.urlencode(
-        {"chat_id": str(chat_id), "text": text, "disable_web_page_preview": "true"}
-    ).encode()
+def _post(token, chat_id, text, parse_mode=None):
+    fields = {"chat_id": str(chat_id), "text": text, "disable_web_page_preview": "true"}
+    if parse_mode:
+        fields["parse_mode"] = parse_mode
     request = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendMessage", data=payload, method="POST"
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data=urllib.parse.urlencode(fields).encode(), method="POST"
     )
     with urllib.request.urlopen(
         request, timeout=HTTP_TIMEOUT_SECONDS, context=SSL_CONTEXT
@@ -60,4 +61,22 @@ def send_telegram(text):
         body = json.loads(response.read().decode())
     if not body.get("ok"):
         raise RuntimeError(f"telegram refused the message: {body}")
+
+
+def send_telegram(text):
+    """A phone.Message goes in Telegram's HTML mode (bold, the ladder, the tap-to-open block); if Telegram refuses the
+    HTML (HTTP 400) the same words go once more as plain text, logged at ERROR. A plain str goes as plain text."""
+    token, chat_id = read_telegram_config()
+    formatted = getattr(text, "html", "")
+    if formatted:
+        try:
+            _post(token, chat_id, formatted, "HTML")
+            logger.info("telegram brief delivered to chat %s", chat_id)
+            return
+        except urllib.error.HTTPError as exc:
+            if exc.code != 400:
+                raise
+            logger.error("telegram refused the formatted brief (HTTP 400: %s) - sending it as plain text",
+                         exc.read().decode(errors="replace")[:300])
+    _post(token, chat_id, str(text))
     logger.info("telegram brief delivered to chat %s", chat_id)

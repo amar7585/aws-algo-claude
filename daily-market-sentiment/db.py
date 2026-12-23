@@ -297,6 +297,19 @@ def read_day_snapshots(conn, instrument, day_start):
                  SNAPSHOT_FIELDS)
 
 
+def read_day_trade_results(conn, day_start):
+    """Today's paper positions with their paper option (2026-12-21, the evening brief's top): the option's realised
+    rupees and estimated charges; NULL option columns = no paper option on that position."""
+    cols = ("playbook", "entry_ts", "position_type", "status", "lot_size", "realized_profit", "realized_rupees",
+            "charges_est", "open_units")
+    return _rows(conn,
+                 "SELECT p.playbook, p.entry_ts, p.position_type, p.status, p.lot_size, p.realized_profit, "
+                 "o.realized_rupees, o.charges_est, o.open_units FROM algo.position_master p "
+                 "LEFT JOIN algo.option_paper_position o ON o.position_id = p.position_id "
+                 "WHERE p.session_start = %s ORDER BY p.entry_ts",
+                 (int(day_start),), cols)
+
+
 def read_day_positions(conn, day_start):
     """Today's paper positions (order-manager's algo.position_master, P2a: the sweep)."""
     return _rows(conn,

@@ -47,6 +47,7 @@ Modules:
     db.py         the row lock, the lot size, the insert / update (+ the option row)
     dhan.py       Dhan data reads: expiry list, option chain, quote
     params.py     the Dhan token and client id (auth-dhan-broker's /algo/dhan/token)
+    phone.py      the phone message of every step (pure, 2026-12-21)
     notify.py     Telegram
     config.py     the contract version, the table, the switches
 """
@@ -59,6 +60,7 @@ from neon_access import connect, ist_datetime, read_neon_connection_string
 
 import db
 import option as opt
+import phone
 import positions as pos
 from config import (CONTRACT_VERSION, OPTION_DEPTH_ITM, OPTION_PAPER, OPTION_PAPER_FROM, OPTION_SEGMENT, STRIKE_STEP,
                     TELEGRAM_ENABLED)
@@ -134,6 +136,27 @@ def option_step(cursor, sig, row, lot_size, now, dhan):
             "line": opt.line(side, contract["trading_symbol"], units, px, sale), "answer": answer}
 
 
+def phone_message(cursor, sig, row, d, o, pid, option_paper, fallback):
+    """The step's phone message (phone.py), or None = not sent. If phone.py fails, the playbook's own text (`fallback`)
+    goes instead, logged at ERROR - a format problem never stops or undoes the step."""
+    try:
+        after = pos.after(row, d)
+        trade = day = None
+        if option_paper and sig["kind"] in phone.EXITS:
+            now_opt = o["fields"] if o is not None else (db.lock_option(cursor, pid) if pid is not None else None)
+            if now_opt is not None and int(now_opt["open_units"]) == 0 and now_opt["fills"]:
+                buys = [f for f in now_opt["fills"] if f["side"] == opt.BUY]
+                sells = [f for f in now_opt["fills"] if f["side"] == opt.SELL]
+                trade = {"net": opt.D(now_opt["realized_rupees"]) - opt.D(now_opt["charges_est"]), "bought": buys[-1]["price"],
+                         "sold": sells[-1]["price"], "symbol": now_opt["trading_symbol"], "entries": len(buys)}
+            day = db.day_closed_options(cursor, sig["session_start"])
+        return phone.build(sig, row, after, o["answer"] if o is not None else None, trade, day)
+    except Exception:  # noqa: BLE001 - reported at ERROR (error-notifier), the old text still goes
+        logger.error("the phone format failed for %s %s - the playbook's own text is sent instead", sig["playbook"],
+                     sig["kind"], exc_info=True)
+        return fallback
+
+
 def read_event(event):
     if not isinstance(event, dict):
         raise ValueError(f"expected the order-manager payload object, got {type(event).__name__}")
@@ -195,7 +218,11 @@ def apply(conn, sig, dry_run, now, send, telegram_enabled=TELEGRAM_ENABLED, opti
                 text = f"{text}\n{o['line']}"
             sent = False
             if d.send and d.result in (pos.APPLIED, pos.REJECTED_STORED):
-                if dry_run:
+                # 2026-12-21: the message is phone.py's; `text` (the playbook's own words) is only its fallback
+                text = phone_message(cursor, sig, row, d, o, pid, option_paper, text)
+                if text is None:
+                    logger.info("%s %s: no phone message for this step (phone.py)", sig["playbook"], sig["kind"])
+                elif dry_run:
                     logger.info("DRY RUN - would send: %s", text.replace("\n", " | "))
                 elif telegram_enabled:
                     send(text)

@@ -94,7 +94,9 @@ def should_send(sig, now):
 def format_message(log_group, log_stream, events):
     function = log_group.rsplit("/", 1)[-1]
     first = datetime.datetime.fromtimestamp(events[0]["timestamp"] / 1000, IST)
-    lines = [f"[!] {function}", f"{first:%d %b %Y %H:%M:%S} IST", ""]
+    # 2026-12-21 (Amar: reformat every phone message): one first line that says it all - the notification shows it.
+    # Plain text, no HTML mode: log text may hold < > & that HTML would refuse.
+    lines = [f"⚠️ SYSTEM · {function} · {first.strftime('%I:%M:%S %p').lstrip('0')}", ""]
 
     for event in events[:MAX_EVENTS_PER_MESSAGE]:
         text = " ".join(event["message"].split())

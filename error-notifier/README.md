@@ -68,9 +68,12 @@ first `MAX_EVENTS_PER_MESSAGE` and a count of the rest.
 
 ## What it sends
 
+Since 2026-12-23 10:53 IST (CodeSha256 `3hvQTuXb…`, rollback = version 1): one first line that says it all, since the phone's notification shows it
+(Amar 2026-12-21: reformat every phone message). Still plain text: log text may hold `<` `>` `&`, which Telegram's HTML
+mode would refuse.
+
 ```
-[!] intraday-data-loader
-12 Sep 2026 13:30:00 IST
+⚠️ SYSTEM · intraday-data-loader · 1:30:00 PM
 
 [ERROR] AccessDeniedException: An error occurred (AccessDeniedException) when
 calling the GetParameter operation: User: ... is not authorized to perform:
@@ -78,6 +81,8 @@ ssm:GetParameter on resource: arn:aws:ssm:ap-south-1:...:parameter/algo/dhan/tok
 
 stream 2026/09/12/[$LATEST]abc123
 ```
+
+Until then the first two lines are `[!] intraday-data-loader` and `12 Sep 2026 13:30:00 IST`.
 
 ## What it does not catch
 

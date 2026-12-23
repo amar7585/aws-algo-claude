@@ -7,7 +7,7 @@
 **Paper mode (now):**
 - no order is placed and **no order is saved**;
 - the step updates the one position row in `algo.position_master`;
-- the caller's message goes to Telegram.
+- the step's phone message goes to Telegram ([phone.py](phone.py) writes it, live since 2026-12-23 10:53 IST; before that the caller's text went out).
 
 **The Dhan phase (P5, its own approval):** the same entry point will place the Dhan order, and only then is an order record kept.
 
@@ -21,13 +21,64 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip package, 8 modules since 2026-11-28 (+ `option`, `dhan`, `params` for the option paper; 5 before) |
+| Runtime | Python 3.14, zip package, 9 modules since 2026-12-23 (+ `phone`); 8 since 2026-11-28 (+ `option`, `dhan`, `params` for the option paper; 5 before) |
 | Layers | `neon-db-driver` + `neon-access` |
 | Trigger | **synchronous invoke** by a playbook or the risk manager. P1 (2026-11-22 21:16 IST): called by nothing. The sweep calls it since P2a (2026-11-22 22:16 IST); the trend playbook and `risk-manager` since P2b (2026-11-23) |
 | Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only) |
 | Writes | `algo.position_master` and, since 2026-11-28, `algo.option_paper_position` — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
-| Status | **running.** P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+| Status | **running.** The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+
+## The phone message format — BUILT 2026-12-22, DEPLOYED Wed 2026-12-23 10:53 IST (CodeSha256 `0mHG9CmQ…`, rollback = version 5)
+
+Amar 2026-12-21, after missing the first live 5 EMA message among the others: "there are too many messages and not
+giving proper info, it's crowded with other messages, I need to reformat all the messages". Option A of the proposal
+was approved ("Build and test", 2026-12-22): **this function writes every trade message, in one format for every
+playbook**, from the fields it already receives. It replaces the 2026-11-22 rule "the text is the playbook's, word for
+word". No playbook and not the risk manager changes, so no trading rule can.
+
+- **[phone.py](phone.py)** (pure) builds the message from the signal, the position before and after the step, this
+  step's option fill, the position's closed option and the day's closed options (`db.day_closed_options`, read in the
+  same transaction, so the step just written counts).
+- **The first line says what happened** (the phone's notification shows it), then the option to buy before the index
+  numbers. Results are in rupees after charges, with the day so far.
+- **With sound:** entry, re-entry, T1, every exit. **Silent** (`disable_notification`): STOP MOVE, REJECTED.
+  **Not sent:** WATCH ENDED, and an exit of a position already out and watching (it only ends the watch). Both are
+  still recorded; the answer says `sent: false` and `message_sent_at` stays NULL.
+- **Whether a step has a message is still the playbook's call:** its `message` null = record only. Its text is now
+  only the fallback.
+- **Telegram's HTML mode** (bold). A Telegram HTTP 400 (it cannot read the formatting) sends the same words once more
+  as plain text, logged at ERROR. Any other send failure raises as before (the step rolls back, the caller retries).
+- **If phone.py raises,** the playbook's own text goes instead (with its confidence and option lines, as before),
+  logged at ERROR so error-notifier reports it. A format problem never stops or undoes a step.
+- The confidence line is gone; the trend keeps its score in the "Why" line. The sweep and the 5 EMA carry none.
+
+Real messages of 2026-12-21 (the SKIPPED one is an example of its layout: nothing was refused that day):
+
+```
+🔴 5 EMA SHORT · 1:35 PM                  ✅ TARGET HIT · 5 EMA SHORT · 2:25 PM
+BUY 25650 PE (22 DEC) @ ₹109.70 · 1 lot   +₹1,316 after charges
+Nifty 25,576                              25650 PE (22 DEC) ₹109.70 → ₹130.90
+SL 25,595 (19 pts)                        Nifty 25,576 → 25,539
+Target 25,539 (37 pts)                    Day so far: -₹3,754 (3 closed)
+Why: turned down at the 15-min low
+
+🔒 SL MOVED · TREND SHORT · 2:25 PM  (silent)      ⛔ SKIPPED · 5 EMA SHORT · 1:55 PM  (silent)
+SL now 25,562 (entry 25,566)                       this playbook's 3 trades for today are done
+```
+
+**Tested offline 2026-12-22** (scripts in `pattern-recorder/replay/out/message-format-2026-12-21/`):
+- `test_dec_messages.py`: every December signal (15 sessions, 103 messages today) through the live and the new
+  handler, Dhan answering each step's LIVE option fill: option rows and positions identical to live, every exit shows
+  that trade's live rupees after charges and the running day total. 103 now -> 85 with sound, 15 silent, 3 not sent.
+  ALL PASS. Every message, now and new: `dec_messages.md`.
+- Whole-chain replays (validation-2026-11-30 `stage_chain.py`) of the same 15 sessions, live order-manager vs new:
+  positions and answers identical except `sent: false` on the 3 WATCH ENDED steps; 0 errors, 0 fallbacks. The
+  runner's own checks (`test_p2b.py`) pass on the new-code replays of 12-17 and 12-18 taken as live.
+- `test_phone_unit.py`: the kinds December never produced (REJECTED with every risk-manager reason, KILL SWITCH,
+  RE-ENTRY, stop at entry, 15:15, no option row), HTML escaping, the fallback to the old text, the silent / HTML /
+  400 / 500 sends. ALL PASS.
+- `test_option_paper.py` updated to the new text: ALL PASS, mutations caught 10 / 10.
 
 ## The confidence line, with VWAP — DEPLOYED 2026-12-09 17:51 IST
 
@@ -57,7 +108,7 @@ Message text only.
    "direction": "short", "price": "<fill>", "lots": 3,
    "stop_loss": "<stop>", "t1_target": "<T1>", "target": "<T2>", "risk_pts": "<entry - stop>",
    "watch": false, "refused_reason": null,
-   "message": "<the playbook's own text, word for word; null = record only>",
+   "message": "<the playbook's own text; null = record only. From the 2026-12-22 build: only the fallback>",
    "confidence": {"score": 1, "structure": "up", "s_structure": 1, "levels": "2/3", "s_levels": 0, "at": "<candle START>"}}}
 ```
 
@@ -118,7 +169,7 @@ The other answers:
 2. **Decide** in pure code (`positions.py`).
 3. **Write** with `INSERT … ON CONFLICT DO NOTHING RETURNING` or `UPDATE`.
    - If a concurrent run inserted the same position in between, the call rolls back and decides again on the stored row, which is now a `duplicate`.
-4. **Send** the message, if the step was applied or a rejection stored, and the caller sent one.
+4. **Send** the message, if the step was applied or a rejection stored, and the caller sent one (from the 2026-12-22 build: phone.py's message, the caller's text only if phone.py fails; WATCH ENDED not sent).
 5. **Mark** `message_sent_at`, then **commit**.
 
 - **A refused Telegram send** raises and rolls back, so the retry applies and sends it again.
@@ -399,12 +450,13 @@ Other rules:
 - **No invoke grant to anyone in P1.** Each caller gets `lambda:InvokeFunction` on this ARN, in its own role, in P2a / P2b.
 - **Subscribe its log group to `error-notifier`** (`add-permission` + `put-subscription-filter`, as in the [error-notifier README](../error-notifier/README.md)).
 
-**Redeploy:** rebuild the zip (the eight modules at the zip root, LF endings), then `aws lambda update-function-code --function-name order-manager --zip-file fileb://order-manager.zip --region ap-south-1`. Check that the CodeSha256 equals the local zip's, and record it here.
+**Redeploy:** rebuild the zip (the nine modules at the zip root since the 2026-12-22 build, LF endings), then `aws lambda update-function-code --function-name order-manager --zip-file fileb://order-manager.zip --region ap-south-1`. Check that the CodeSha256 equals the local zip's, and record it here.
 
 ## What it does not do
 
 - No order, ever, in paper mode. Its only Dhan calls are the option-paper **data** reads above (with
   `OPTION_PAPER` on); P5 / P6 orders are parked (Amar 2026-11-28: "we are doing paper trading").
 - No limits and no kill switch. The risk manager's decision is the only limit check (Amar 2026-11-22); `algo.risk_control` is read by [`risk-manager`](../risk-manager/README.md) (P2b), never here.
-- It never formats a message: the text is the playbook's.
+- It never decides WHETHER a step has a message: the playbook's `message` null = record only. Since the 2026-12-22
+  build it writes WHAT the message says (phone.py); until then the text was the playbook's.
 - It never decides a trade: it records and announces what a playbook decided.

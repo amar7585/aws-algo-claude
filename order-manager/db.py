@@ -140,6 +140,16 @@ def lock_option(cursor, position_id, table=OPTION_TABLE):
     return row
 
 
+def day_closed_options(cursor, session_start, table=OPTION_TABLE, positions=POSITION_TABLE):
+    """{net, closed}: the session's paper options with nothing open - realised rupees minus estimated charges - read inside
+    the step's own transaction, so the step just written is counted (2026-12-21: the phone message's "Day so far")."""
+    cursor.execute(f"SELECT o.realized_rupees, o.charges_est FROM {table} o JOIN {positions} p ON p.position_id = o.position_id "
+                   f"WHERE p.session_start = %s AND o.open_units = 0", [int(session_start)])
+    rows = _rows(cursor)
+    return {"net": sum(decimal.Decimal(str(r["realized_rupees"])) - decimal.Decimal(str(r["charges_est"])) for r in rows),
+            "closed": len(rows)}
+
+
 def _values(fields):
     return [json.dumps(fields[c], default=str) if c == "fills" else fields[c] for c in fields]
 
