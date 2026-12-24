@@ -284,7 +284,7 @@ def count_day_fno_rows(conn, instrument, day_start):
 
 
 SNAPSHOT_FIELDS = ("snapshot_ts", "near_expiry_ts", "near_atm_strike", "near_max_oi_call", "near_max_oi_put",
-                   "near_max_pain", "near_pcr_oi")
+                   "near_max_pain", "near_pcr_oi", "near_ce_oi_total", "near_pe_oi_total", "near_straddle")
 
 
 def read_day_snapshots(conn, instrument, day_start):
@@ -295,6 +295,15 @@ def read_day_snapshots(conn, instrument, day_start):
                  "ORDER BY snapshot_ts",
                  (instrument["security_id"], instrument["instrument_type"], int(day_start), int(day_start) + 86400),
                  SNAPSHOT_FIELDS)
+
+
+def read_holidays(conn, today):
+    """{date: description} of the stored closures from 1 January of this year on (algo.trading_holiday: a row = closed).
+    The whole year, so the reader can tell a year with no holiday ahead from a year that was never loaded. Read only."""
+    cursor = conn.cursor()
+    cursor.execute("SELECT trade_date, description FROM algo.trading_holiday WHERE trade_date >= %s ORDER BY trade_date",
+                   (today.replace(month=1, day=1),))
+    return {d: desc for d, desc in cursor.fetchall()}
 
 
 def read_day_trade_results(conn, day_start):

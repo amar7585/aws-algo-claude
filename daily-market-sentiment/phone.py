@@ -5,17 +5,15 @@ crowded" -> "Build and test") - PURE, like brief.py and evening.py.
     morning(inputs, text) -> Message      the 09:35 brief
     evening(inputs, text) -> Message      the ~15:45 brief
 
-The top holds the few lines traded on. MORNING (Amar 2026-12-24, agreed line by line): below the top come three short
-sections, always visible - NEXT LEVELS, OPTIONS, DAY RANGE - and nothing else; brief.build's long text is only the
-fallback. EVENING: the whole brief as evening.build wrote it follows inside Telegram's tap-to-open block (<blockquote
-expandable>, which shows its first lines until tapped).
+The top holds the few lines traded on. Below it come three short sections, always visible, and nothing else (Amar
+2026-12-24, both agreed line by line): MORNING - NEXT LEVELS, OPTIONS, DAY RANGE; EVENING - NEXT SESSION, OPTIONS today,
+DAY SUMMARY. The long text of brief.build / evening.build is only the fallback.
 
-A top line whose input is missing is left out; a morning section whose input is missing says so. The handler still logs
+A top line whose input is missing is left out; a section whose input is missing says so. The handler still logs
 brief.build's gaps at ERROR as before. If this module raises, the handler sends the old text instead (logged at ERROR) -
 a layout problem never costs the brief.
 
-`Message` is a str (the plain text, also the fallback when Telegram refuses the HTML) carrying `.html`. Telegram caps a
-message at 4,096 characters; the full brief is cut to stay under it.
+`Message` is a str (the plain text, also the fallback when Telegram refuses the HTML) carrying `.html`.
 """
 
 import datetime
@@ -29,7 +27,6 @@ from pd_levels import pre_auction_levels
 logger = logging.getLogger()
 WEEKDAY = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 NAMES = {"strategy-range-liquidity-sweep": "Sweep", "strategy-trend-pullback": "Trend", "strategy-five-ema-short": "5 EMA"}
-ROOM = 3900                    # Telegram's limit is 4,096 characters of text (tags and escapes not counted)
 
 NORMAL_DAY_SESSIONS = 20       # a "normal day" = the mean high - low of this many completed sessions (as shown to Amar)
 MIDDLE = 33                    # "Nifty now": within +-33% of the middle of today's range = CONSOLIDATING
@@ -70,27 +67,6 @@ def _try(f):
         return None
 
 
-def _compose(top, ladder, after, more, text):
-    """top / after: [(line, bold)] above / below the ladder; ladder: [line], shown monospaced (or []); more: the first
-    line of the tap-to-open block; text: the full brief (its own title line dropped - the top already has it)."""
-    body = text.split("\n", 1)[1].lstrip("\n") if "\n" in text else text
-    esc = lambda t: html.escape(t, quote=False)  # noqa: E731
-    head = "\n".join([t for t, _ in top] + ladder + [t for t, _ in after])
-    room = ROOM - len(head) - len(more) - 4
-    if len(body) > room:
-        body = body[:max(room - 40, 0)].rsplit("\n", 1)[0] + "\n... (cut: Telegram's message limit)"
-    lines = lambda rows: "\n".join(f"<b>{esc(t)}</b>" if b else esc(t) for t, b in rows)  # noqa: E731
-    h = lines(top)
-    if ladder:
-        h += "\n<pre>" + esc("\n".join(ladder)) + "</pre>"
-    if after:
-        h += "\n" + lines(after)
-    h += "\n<blockquote expandable>" + esc(more) + "\n" + esc(body) + "</blockquote>"
-    m = Message(head + "\n\n" + more + "\n" + body)
-    m.html = h
-    return m
-
-
 def _ladder(rows, now_label, now):
     """rows: [(label, value)] with None values dropped; sorted high to low, `now` placed among them with a marker."""
     got = [(lab, float(v)) for lab, v in rows if v is not None]
@@ -113,6 +89,10 @@ def _today(x):
     return max([o15["high"]] + prices), min([o15["low"]] + prices), now or None
 
 
+def _short_day(d, today):
+    return f"{d.day} {d:%b}" + ("" if d.year == today.year else f" {d.year}")
+
+
 def next_levels(x):
     """The two nearest daily highs above / lows below that no later session has traded through, beyond PDH / PDL and
     beyond today's prices so far. -> (title, table, lines)"""
@@ -126,10 +106,7 @@ def next_levels(x):
     above = sorted((b for b in highs if b["ts"] != last and b["high"] > max(pdh, hi)), key=lambda b: b["high"])[:2]
     below = sorted((b for b in lows if b["ts"] != last and b["low"] < min(pdl, lo)), key=lambda b: -b["low"])[:2]
 
-    def day(b):
-        d = x["ist_date"](b["ts"])
-        return f"{d.day} {d:%b}" + ("" if d.year == x["today"].year else f" {d.year}")
-
+    day = lambda b: _short_day(x["ist_date"](b["ts"]), x["today"])  # noqa: E731
     table = []
     for side, rows, k in (("Above", above, "high"), ("Below", below, "low")):
         if not rows:
@@ -170,11 +147,11 @@ def options(x):
     return title, table, moved or ["Walls and max pain: unchanged"]
 
 
-def range_place(hi, lo, now):
+def range_place(hi, lo, now, label="Nifty now"):
     """Where `now` is in today's range: -100% = the low, 0 = the middle, +100% = the high."""
     pct = round((2 * (now - lo) / (hi - lo) - 1) * 100)
     word = "TRADING NEAR THE HIGH" if pct > MIDDLE else "TRADING NEAR THE LOW" if pct < -MIDDLE else "CONSOLIDATING"
-    return f"Nifty now: {word}, {f'{pct:+d}' if pct else '0'}% of the range"
+    return f"{label}: {word}, {f'{pct:+d}' if pct else '0'}% of the range"
 
 
 def day_range(x):
@@ -196,13 +173,16 @@ def day_range(x):
     return "DAY RANGE", table, lines
 
 
+BOLD_NUMBERS = ("Range so far", "Nifty now", "Range today", "Nifty ended", "Nifty so far")
+
+
 def _bold_numbers(t):
     return re.sub(r"[+-]?\d[\d,]*%?", lambda m: f"<b>{m.group()}</b>", t)
 
 
-def _morning_message(top, ladder, after, x):
+def _message(which, top, ladder, after, sections, x):
     """The top exactly as before, then the three sections. A section that cannot be built is one "missing" line: an
-    absent input is already reported (brief.build's gaps), anything else is a bug and is logged at ERROR here."""
+    absent input is already reported (the long brief's gaps), anything else is a bug and is logged at ERROR here."""
     esc = lambda t: html.escape(t, quote=False)  # noqa: E731
     parts = [([t for t, _ in top], "\n".join(f"<b>{esc(t)}</b>" if b else esc(t) for t, b in top))]
     # Not <pre>: Telegram puts a COPY CODE button under it (Amar 2026-12-24). A quote box of monospaced lines instead.
@@ -211,16 +191,16 @@ def _morning_message(top, ladder, after, x):
         parts.append((ladder, pre(ladder)))
     if after:
         parts.append(([t for t, _ in after], "\n".join(f"<b>{esc(t)}</b>" if b else esc(t) for t, b in after)))
-    for name, section in (("NEXT LEVELS", next_levels), ("OPTIONS", options), ("DAY RANGE", day_range)):
+    for name, section in sections:
         try:
             title, table, lines = section(x)
         except Exception as exc:  # noqa: BLE001 - one section never costs the others
             if not isinstance(exc, Missing):
-                logger.error("morning brief: the %s section FAILED: %s", name, exc, exc_info=True)
+                logger.error("%s brief: the %s section FAILED: %s", which, name, exc, exc_info=True)
             title, table, lines = name, [], [f"missing - {exc}" if isinstance(exc, Missing) else "missing"]
         parts.append((["", title] + table + lines,
                       "\n".join([f"\n<b>{esc(title)}</b>"] + ([pre(table)] if table else []) +
-                                [_bold_numbers(esc(t)) if t.startswith(("Range so far", "Nifty now")) else esc(t) for t in lines])))
+                                [_bold_numbers(esc(t)) if t.startswith(BOLD_NUMBERS) else esc(t) for t in lines])))
     m = Message("\n".join("\n".join(rows) for rows, _ in parts))
     m.html = "\n".join(h for _, h in parts)
     return m
@@ -256,15 +236,147 @@ def morning(x, text):
     if _ok(v):
         rank = _try(lambda: vix_rank(x["vix_daily"], x["today_start"], v["value"], x["vix_rank_sessions"]))
         after.append((f"VIX {v['value']:.2f}" + (f" ({rank[1]:+.1f}%)" if rank else ""), False))
-    return _morning_message(top, ladder, after, x)
+    return _message("morning", top, ladder, after,
+                    (("NEXT LEVELS", next_levels), ("OPTIONS", options), ("DAY RANGE", day_range)), x)
 
 
 # ---- ~15:45 ---------------------------------------------------------------------------------------------------------
-def _next_weekday(d):
-    d += datetime.timedelta(days=1)
-    while d.weekday() >= 5:
-        d += datetime.timedelta(days=1)
-    return d
+def _day_bars(x):
+    """(high, low, last price, final) of today's stored 5-min candles; final = the 15:25 candle is in."""
+    bars = x.get("bars") if isinstance(x.get("bars"), list) else None
+    if not bars:
+        raise Missing("no 5-min candle stored today")
+    return (max(b["high"] for b in bars), min(b["low"] for b in bars), bars[-1]["close"],
+            any(x["ist_hm"](b["ts"]) == "15:25" for b in bars))
+
+
+def _snaps(x):
+    snaps = x.get("snapshots") if isinstance(x.get("snapshots"), list) else None
+    if not snaps:
+        raise Missing("no option snapshot stored today")
+    return snaps
+
+
+def next_expiry(x):
+    """The first weekly expiry after today: from the evening chain read, else the last snapshot's own expiry; None when
+    neither has one (expiry day and the chain read failed)."""
+    c = x.get("chain")
+    if isinstance(c, dict) and c.get("expiries"):
+        dates = c["expiries"]
+    else:
+        try:
+            dates = [x["ist_date"](_snaps(x)[-1]["near_expiry_ts"])]
+        except (Missing, KeyError, TypeError):
+            dates = []
+    return min((d for d in dates if d > x["today"]), default=None)
+
+
+def next_session(x):
+    """The next trading day: its levels high to low around the last price, the straddle's range, the weekly expiry and
+    the holidays before it. A holiday is a row of algo.trading_holiday; no row on a weekday = a session, as the auth
+    gate and the risk manager read it. -> (title, table, lines)"""
+    today, bars = x["today"], x["bars"] if isinstance(x.get("bars"), list) else None
+    hi, lo, last, _ = _day_bars(x)
+    daily = x.get("daily") if isinstance(x.get("daily"), list) else None
+    if not daily:
+        raise Missing("no daily candles")
+    closed = x.get("holidays") if isinstance(x.get("holidays"), dict) else None
+    is_open = lambda d: d.weekday() < 5 and d not in (closed or {})  # noqa: E731
+    one = datetime.timedelta(days=1)
+    nxt = today + one
+    while not is_open(nxt):
+        nxt += one
+    expiry = next_expiry(x)
+
+    pdh, pdl, problem = pre_auction_levels(bars)      # as tomorrow's daily read will store them
+    if problem:
+        pdh, pdl = hi, lo
+    highs, lows = open_levels(daily)                  # untaken before today; today's own extremes are PDH / PDL
+    named = lambda b, k: (b[k], f"{_short_day(x['ist_date'](b['ts']), today)} {k}")  # noqa: E731
+    rows = [named(b, "high") for b in sorted((b for b in highs if b["high"] > hi), key=lambda b: b["high"])[:2]]
+    rows += [(pdh, "PDH"), (last, "Last price  ◀"), (pdl, "PDL")]
+    rows += [named(b, "low") for b in sorted((b for b in lows if b["low"] < lo), key=lambda b: -b["low"])[:2]]
+    rows.sort(key=lambda r: -r[0])
+    table = [f"{n0(v):>6}  {lab}" for v, lab in rows]
+
+    lines = []
+    try:
+        snap = _snaps(x)[-1]
+        if x["ist_date"](snap["near_expiry_ts"]) == today:
+            lines.append("Expected range: new weekly expiry, see the morning brief")
+        else:
+            s = snap["near_straddle"]
+            lines.append(f"Expected range till expiry: {n0(last - s)} to {n0(last + s)}")
+    except (Missing, KeyError, TypeError):
+        lines.append("Expected range till expiry: missing")
+    end = expiry or nxt
+    span = [today + one * i for i in range(1, (end - today).days + 1)]
+    if expiry:
+        left = sum(1 for d in span if is_open(d))
+        lines.append(f"Weekly expiry: {day_label(expiry)}, {left} session{'' if left == 1 else 's'} left")
+    else:
+        lines.append("Weekly expiry: missing")
+    if closed is None:
+        lines.append("Holidays: missing")
+    else:
+        shut = [d for d in span if d.weekday() < 5 and d in closed]
+        if shut:
+            lines.append("Market closed: " + ", ".join(day_label(d) + (f" ({closed[d]})" if closed[d] else "") for d in shut))
+        unknown = sorted({d.year for d in span} - {d.year for d in closed})
+        lines += [f"{y} holidays not loaded" for y in unknown]
+    return f"NEXT SESSION: {day_label(nxt)}" + (" (expiry day)" if expiry == nxt else ""), table, lines
+
+
+def options_today(x):
+    """The weekly chain from the day's first stored snapshot to its last. -> (title, table, lines)"""
+    snaps = _snaps(x)
+    if len(snaps) < 2:
+        raise Missing("only one option snapshot stored today")
+    a, b = snaps[0], snaps[-1]
+    at = lambda s: twelve(x["ist_hm"](s["snapshot_ts"]))  # noqa: E731
+    ce = (b["near_ce_oi_total"] / a["near_ce_oi_total"] - 1) * 100
+    pe = (b["near_pe_oi_total"] / a["near_pe_oi_total"] - 1) * 100
+    word = _oi_word(ce, pe)
+    table = [f"{'Call OI':<9}  {ce:+.1f}%" + (f"  {word}" if word else ""), f"{'Put OI':<9}  {pe:+.1f}%",
+             f"{'PCR':<9}  {a['near_pcr_oi']:.2f} → {b['near_pcr_oi']:.2f}"]
+    same = []
+    for lab, k in (("Call wall", "near_max_oi_call"), ("Put wall", "near_max_oi_put"), ("Max pain", "near_max_pain")):
+        if float(a[k]) == float(b[k]):
+            same.append(lab)
+        else:
+            table.append(f"{lab:<9}  {n0(a[k])} → {n0(b[k])}")
+    said = "Walls and max pain" if len(same) == 3 else " and ".join(same).capitalize()
+    expired = x["ist_date"](b["near_expiry_ts"]) == x["today"]
+    return (f"OPTIONS today ({at(a)} → {at(b)})" + (", expired today" if expired else ""), table,
+            [f"{said}: unchanged"] if same else [])
+
+
+def day_summary(x):
+    """VIX, the day trend, today's range against a normal day and where the price ended in it. Each line stands on its
+    own: a missing input costs only its line. -> (title, table, lines)"""
+    v, vd = x.get("vix_now"), x.get("vix_daily")
+    vix = (f"{v['value']:.2f} ({(v['value'] / vd[-1]['close'] - 1) * 100:+.1f}%)"
+           if isinstance(v, dict) and isinstance(vd, list) and vd else "missing")
+    rows = x.get("sentiments") if isinstance(x.get("sentiments"), list) else None
+    if rows:
+        seen = [r.get("day_trend") or "none" for r in rows]
+        n = sum(1 for p, q in zip(seen, seen[1:]) if p != q)
+        trend = f"{seen[-1]} at close, " + ("never changed" if n == 0 else f"changed {n} time{'' if n == 1 else 's'}")
+    else:
+        trend = "missing"
+    lines = []
+    try:
+        hi, lo, last, final = _day_bars(x)
+        try:
+            normal = n0(adr(x["daily"] if isinstance(x.get("daily"), list) else [], NORMAL_DAY_SESSIONS))
+        except Missing:
+            normal = "missing"
+        lines = ["", f"Range today: {n0(hi - lo)} pts (normal day: {normal})"]
+        if hi > lo:
+            lines += ["", range_place(hi, lo, last, "Nifty ended" if final else "Nifty so far")]
+    except Missing as exc:
+        lines = [f"Range today: missing - {exc}"]
+    return "DAY SUMMARY", [f"{'VIX':<9}  {vix}", f"{'Day trend':<9}  {trend}"], lines
 
 
 def evening(x, text):
@@ -313,18 +425,6 @@ def evening(x, text):
             top.append((f"Trades {rupees(sum(nets))} · {len(trades)} trade{'' if len(trades) == 1 else 's'}, {won} won", True))
             top += rows
     else:
-        top.append(("Trades: missing - see below", False))
-    if bars:
-        pdh, pdl, problem = pre_auction_levels(bars)
-        if problem:
-            pdh, pdl = max(b["high"] for b in bars), min(b["low"] for b in bars)
-        c, snaps = x.get("chain"), x.get("snapshots")
-        if isinstance(c, dict) and c.get("expiries"):
-            nxt = [d for d in c["expiries"] if d > today]
-        elif isinstance(snaps, list) and snaps and snaps[-1].get("near_expiry_ts"):     # the chain read failed: the
-            nxt = [d for d in [x["ist_date"](snaps[-1]["near_expiry_ts"])] if d > today]  # last snapshot's weekly
-        else:
-            nxt = []
-        tomorrow = "Tomorrow" + (" (expiry day)" if nxt and nxt[0] == _next_weekday(today) else "")
-        top += [(tomorrow, True), (f"PDH {n0(pdh)} · PDL {n0(pdl)}", False)]
-    return _compose(top, [], [], "More: option chain, VIX, levels filled, day trend, system check", text)
+        top.append(("Trades: missing", False))
+    return _message("evening", top, [], [],
+                    (("NEXT SESSION", next_session), ("OPTIONS", options_today), ("DAY SUMMARY", day_summary)), x)

@@ -89,7 +89,7 @@ First live morning brief: Mon 2026-12-28 (12-25 is a holiday).
 
 Amar 2026-12-24: the long block below the top was "not readable, not useful". Agreed line by line, then "Build and test".
 The top is unchanged, character for character. The tap-to-open block is replaced by three short sections, always visible
-(the evening brief keeps its block):
+(the evening brief: next section):
 
 ```
 NEXT LEVELS (beyond PDH / PDL)
@@ -129,6 +129,54 @@ Nifty now: CONSOLIDATING, -2% of the range
 **Tested offline 2026-12-24** (`pattern-recorder/replay/out/message-format-2026-12-24/`): all 18 mornings 12-01..12-24 from
 Neon (read-only), the top equal to the live version's, every figure re-derived separately; missing inputs and edge cases
 in `test_phone_unit.py`. ALL PASS. Test briefs sent to Telegram on 12-24; the last one approved ("Looks right").
+
+### The evening's part below the trades — DEPLOYED Thu 2026-12-24 12:17:43 IST (CodeSha256 `tJQoYh6h…`, rollback = version 7 `NfjLaI/v…`)
+
+First live run: the 15:45 brief of 2026-12-24.
+
+Agreed line by line the same day ("Looks right" on the Telegram test), then "Build and test". The top is unchanged except
+that "Tomorrow / PDH · PDL" moved into NEXT SESSION. The tap-to-open block is gone. 2026-12-23:
+
+```
+NEXT SESSION: Thu 24 Dec
+25,761  21 Dec high
+25,610  22 Dec high
+25,517  PDH
+25,460  Last price  ◀
+25,312  PDL
+25,248  22 Dec low
+25,105  19 Nov low
+Expected range till expiry: 25,190 to 25,729
+Weekly expiry: Tue 29 Dec, 3 sessions left
+Market closed: Fri 25 Dec (Christmas)
+
+OPTIONS today (9:35 AM → 3:25 PM)
+Call OI    +4.4%  calls added more
+Put OI     +3.3%
+PCR        0.96 → 0.95
+Put wall   25,400 → 25,500
+Call wall and max pain: unchanged
+
+DAY SUMMARY
+VIX        13.07 (-2.3%)
+Day trend  up at close, changed 11 times
+
+Range today: 205 pts (normal day: 288)
+
+Nifty ended: TRADING NEAR THE HIGH, +44% of the range
+```
+
+- **NEXT SESSION:** the next weekday that is no holiday, "(expiry day)" when it is one. **New read:** `db.read_holidays`
+  (`algo.trading_holiday`, a row = closed). A year with no stored holiday says "2027 holidays not loaded" and only
+  weekends are skipped. The expiry comes from the evening chain read, else from the last snapshot.
+- **Expected range till expiry:** last price ± the last snapshot's ATM straddle. On expiry day that chain is finished:
+  "new weekly expiry, see the morning brief".
+- **OPTIONS today:** the first against the last stored 5-min snapshot. **Range / Nifty ended:** as the morning's.
+- The SYSTEM counts are no longer shown (Amar: "not useful"). They were never checked: a short count raised no alert before
+  either. `evening.build` still runs; its missing sections, a failed holiday read and a failed trade read are logged at ERROR.
+
+**Tested offline 2026-12-24** (same folder): all 17 evenings 12-01..12-23, every section equal to a separate SQL
+derivation, the morning brief identical to the live version's; Fridays, holidays, expiry days, missing inputs. ALL PASS.
 
 ## PDH / PDL without the closing auction (2026-12-20)
 

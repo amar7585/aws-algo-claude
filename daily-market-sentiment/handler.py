@@ -80,6 +80,7 @@ from db import (
     read_day_trade_results,
     read_day_sentiments,
     read_day_snapshots,
+    read_holidays,
     read_prev_session_snapshot,
     resolve_instrument,
     upsert_daily_candles,
@@ -308,9 +309,13 @@ def evening_brief(conn, client, nifty, vix, today):
         "chain": _eguard(fetch_chain, client, nifty, today, fallback),
         "positions": _eguard(read_day_positions, conn, day_start),
         "trade_results": _eguard(read_day_trade_results, conn, day_start),
+        "holidays": _eguard(read_holidays, conn, today),
         "adr_sessions": ADR_SESSIONS,
     }
     text, missing = evening_lib.build(inputs)
+    # only phone.py uses these two, so evening.build cannot report them
+    missing += [(name, str(inputs[key])) for name, key in (("HOLIDAYS", "holidays"), ("TRADE RESULTS", "trade_results"))
+                if isinstance(inputs[key], Exception)]
     return phone_layout(phone_lib.evening, inputs, text, "evening"), missing, inputs
 
 
