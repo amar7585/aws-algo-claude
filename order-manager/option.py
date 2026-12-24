@@ -136,6 +136,13 @@ def sale_rupees(fills, units, price):
     return ((D(price) - cost / open_u) * units).quantize(Q)
 
 
+def booked_rupees(fills):
+    """Gross rupees of the sales since the last buy (the T1 of the trade still open), or None when there is none."""
+    last_buy = max(i for i, f in enumerate(fills) if f["side"] == BUY)
+    sales = [i for i in range(last_buy + 1, len(fills)) if fills[i]["side"] == SELL]
+    return sum((sale_rupees(fills[:i], int(fills[i]["units"]), fills[i]["price"]) for i in sales), D(0)) if sales else None
+
+
 def line(side, sym, units, price, sale=None):
     text = f"option: {side} {sym} x{units} @ {float(price):.2f}"
     if sale is not None:

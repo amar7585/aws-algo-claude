@@ -27,7 +27,7 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only) |
 | Writes | `algo.position_master` and, since 2026-11-28, `algo.option_paper_position` — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
-| Status | **running.** The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+| Status | **running.** SL MOVED with booked / open lots `0Sj+Rgo5…` since 2026-12-24 11:43:10 IST (rollback version 6). The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
 
 ## The phone message format — BUILT 2026-12-22, DEPLOYED Wed 2026-12-23 10:53 IST (CodeSha256 `0mHG9CmQ…`, rollback = version 5)
 
@@ -79,6 +79,24 @@ SL now 25,562 (entry 25,566)                       this playbook's 3 trades for 
   RE-ENTRY, stop at entry, 15:15, no option row), HTML escaping, the fallback to the old text, the silent / HTML /
   400 / 500 sends. ALL PASS.
 - `test_option_paper.py` updated to the new text: ALL PASS, mutations caught 10 / 10.
+
+### SL MOVED says what is booked and open — DEPLOYED Thu 2026-12-24 11:43:10 IST (CodeSha256 `0Sj+Rgo5…`, rollback = version 6 `0mHG9CmQ…`)
+
+Amar 2026-12-24: "for SL moved there is no mention of partial booked", then "share the current pnl also in brackets".
+
+```
+🔒 SL MOVED · TREND SHORT · 10:25 AM              🔒 SL MOVED · TREND SHORT · 12:50 PM
+SL now 25,335 (54 pts better than entry 25,389)   SL now 25,282 (114 pts better than entry 25,396)
+Nothing booked yet · 2 lots open (+₹2,756)        Booked 1 lot at T1 (+₹6,305) · 1 lot open (+₹4,654)
+```
+
+- Rupees are the paper option's, before charges, as in the T1 message. Booked = the T1 sale; open = the live price now.
+- **One new Dhan quote per STOP MOVE**, for the message only (`handler.stop_move_money`), one retry at most. If it fails,
+  the stop move is applied and sent without the open figure (WARNING, no alert). Still silent.
+- **Tested offline 2026-12-24** (`pattern-recorder/replay/out/message-format-2026-12-24/`): the 48 live December stop moves,
+  16 after T1 (24 have no stored option price, so they show the no-quote form); the 15-session replay with positions
+  and option rows identical to live; Dhan down / no token in `test_phone_unit.py`. ALL PASS. After the deploy a dry run on the open position 76 (rolled back, not sent) read the real quote: 2.74 s on
+  a new connection, against 3.2 to 3.7 s for the earlier live stop moves without it.
 
 ## The confidence line, with VWAP — DEPLOYED 2026-12-09 17:51 IST
 

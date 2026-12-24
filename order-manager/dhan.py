@@ -36,11 +36,11 @@ class DhanClient:
         self._last = {"chain": -1e9, "quote": -1e9}
         self.calls = 0
 
-    def _post(self, family, url, payload):
+    def _post(self, family, url, payload, retries=DHAN_RETRIES):
         pacing = CHAIN_PACING_SECONDS if family == "chain" else QUOTE_PACING_SECONDS
         headers = {"Content-Type": "application/json", "Accept": "application/json",
                    "access-token": self._token, "client-id": self._client_id}
-        for attempt in range(DHAN_RETRIES + 1):
+        for attempt in range(retries + 1):
             wait = pacing - (self._clock() - self._last[family])
             if wait > 0:
                 self._sleep(wait)
@@ -52,12 +52,12 @@ class DhanClient:
                     return json.loads(resp.read().decode())
             except urllib.error.HTTPError as exc:
                 body = exc.read().decode()[:400]
-                if (exc.code == 429 or "DH-904" in body) and attempt < DHAN_RETRIES:
+                if (exc.code == 429 or "DH-904" in body) and attempt < retries:
                     logger.warning("dhan %s rate limited, retry %d", family, attempt + 1)
                     self._sleep(pacing * (2 ** attempt))
                     continue
                 raise RuntimeError(f"dhan {url} -> HTTP {exc.code}: {body}") from exc
-        raise RuntimeError(f"dhan {url} exhausted {DHAN_RETRIES} retries")
+        raise RuntimeError(f"dhan {url} exhausted {retries} retries")
 
     def expiry_list(self, underlying_scrip, underlying_seg):
         payload = self._post("chain", EXPIRYLIST_URL, {"UnderlyingScrip": int(underlying_scrip), "UnderlyingSeg": underlying_seg})
@@ -74,10 +74,10 @@ class DhanClient:
             raise RuntimeError(f"option chain for {expiry} is not the measured shape: {json.dumps(payload)[:300]}")
         return data
 
-    def last_prices(self, segment, security_ids):
+    def last_prices(self, segment, security_ids, retries=DHAN_RETRIES):
         """{security_id: last_price} for every id asked; a missing or non-positive price RAISES."""
         ids = sorted({str(s) for s in security_ids})
-        payload = self._post("quote", MARKETFEED_OHLC_URL, {segment: [int(s) for s in ids]})
+        payload = self._post("quote", MARKETFEED_OHLC_URL, {segment: [int(s) for s in ids]}, retries)
         data = payload.get("data") if isinstance(payload, dict) else None
         seg = data.get(segment) if isinstance(data, dict) else None
         if not isinstance(seg, dict):

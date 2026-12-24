@@ -10,14 +10,14 @@ signal, the stored position, the paper option's fill and the day's closed option
     ENTRY / RE-ENTRY   sound    what to buy, the index entry, SL / T1 / target and how far, why
     T1                 sound    lots booked and the rupees of that sale, lots still open
     exits              sound    the trade's rupees after charges, the option's prices, the day so far
-    STOP MOVE          silent   the new SL
+    STOP MOVE          silent   the new SL against the entry, lots booked and lots open with their rupees (2026-12-24)
     REJECTED           silent   the reason, in plain words
     WATCH ENDED        not sent (the sweep's watch for a re-entry ended with none: nothing changed in a trade); so is
                        an exit of a position already out and watching (it only ends the watch)
 
 The first line says what happened, so it is what the phone's notification shows.
 
-    build(sig, before, after, o, trade, day) -> Message | None
+    build(sig, before, after, o, trade, day, money=None) -> Message | None
 
 `Message` is a str (the plain text, also the fallback when Telegram refuses the formatting) carrying `.html` (the same
 text with bold, Telegram's HTML mode) and `.silent`. None = do not send. Anything this module cannot format RAISES; the
@@ -148,10 +148,20 @@ def rejected(sig):
                 silent=True)
 
 
-def stop_move(sig, row):
-    e = float(row["open_avg"])
-    return _msg([(f"🔒 SL MOVED · {name(sig)} · {clock(sig['candle_ts'])}", True),
-                 (f"SL now {n0(sig['stop_loss'])} (entry {n0(e)})", False)], silent=True)
+def stop_move(sig, row, money):
+    """Amar 2026-12-24: "for SL moved there is no mention of partial booked" -> lots booked and open, each with its rupees
+    in brackets (before charges, as the T1 message). A rupee figure that could not be read is left out.
+    The lots come from the index row: entered - open = booked (only the trend moves its stop, and it never re-enters)."""
+    e, sl, lot = float(row["open_avg"]), float(sig["stop_loss"]), int(row["lot_size"])
+    better = round((sl - e) * (1 if sig["direction"] == "long" else -1))
+    where = f"at entry {n0(e)}" if better == 0 else f"{abs(better)} pts {'better' if better > 0 else 'worse'} than entry {n0(e)}"
+    bought, sold = int(row["buy_qty"]), int(row["sell_qty"])
+    left = abs(bought - sold) // lot
+    booked = max(bought, sold) // lot - left
+    cash = lambda k: f" ({rupees(money[k])})" if money and money.get(k) is not None else ""  # noqa: E731
+    return _msg([(f"🔒 SL MOVED · {name(sig)} · {clock(sig['candle_ts'])}", True), (f"SL now {n0(sl)} ({where})", False),
+                 ((f"Booked {lots(booked)} at T1{cash('booked')}" if booked else "Nothing booked yet")
+                  + f" · {lots(left)} open{cash('open')}", False)], silent=True)
 
 
 def t1(sig, after, o):
@@ -196,12 +206,13 @@ def exit_(sig, before, after, trade, day):
     return _msg(lines)
 
 
-def build(sig, before, after, o, trade, day):
+def build(sig, before, after, o, trade, day, money=None):
     """The step's Message, or None (not sent).
     before  the stored position before this step (None for an opening)   after  the position after it (pos.after)
     o       this step's option fill {symbol, price, sale_rupees} or None
     trade   the position's closed paper option {net, bought, sold, symbol, entries} when this step left none open, else
             None (net = the whole position, every entry, after charges; bought / sold = its last buy and sell)
+    money   STOP MOVE only: {booked, open} rupees of the paper option before charges, each None when not known, or None
     day     {net, closed} of the session's closed paper options after this step, or None (no paper option)"""
     kind = sig["kind"]
     if kind in EXITS and before is not None and before.get("status") == "WATCHING":
@@ -213,7 +224,7 @@ def build(sig, before, after, o, trade, day):
     if kind == "WATCH ENDED":
         return None
     if kind == "STOP MOVE":
-        return stop_move(sig, before)
+        return stop_move(sig, before, money)
     if kind == "T1":
         return t1(sig, after, o)
     if kind in EXITS:

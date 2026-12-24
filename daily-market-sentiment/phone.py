@@ -5,12 +5,14 @@ crowded" -> "Build and test") - PURE, like brief.py and evening.py.
     morning(inputs, text) -> Message      the 09:35 brief
     evening(inputs, text) -> Message      the ~15:45 brief
 
-The top holds the few lines traded on; the whole brief as brief.build / evening.build wrote it follows inside Telegram's
-tap-to-open block (<blockquote expandable>, which shows its first lines until tapped), so nothing is lost.
+The top holds the few lines traded on. MORNING (Amar 2026-12-24, agreed line by line): below the top come three short
+sections, always visible - NEXT LEVELS, OPTIONS, DAY RANGE - and nothing else; brief.build's long text is only the
+fallback. EVENING: the whole brief as evening.build wrote it follows inside Telegram's tap-to-open block (<blockquote
+expandable>, which shows its first lines until tapped).
 
-A top line whose input is missing is left out; the full brief below still says "missing", and the handler still logs it
-at ERROR as before. If this module raises, the handler sends the old text instead (logged at ERROR) - a layout problem
-never costs the brief.
+A top line whose input is missing is left out; a morning section whose input is missing says so. The handler still logs
+brief.build's gaps at ERROR as before. If this module raises, the handler sends the old text instead (logged at ERROR) -
+a layout problem never costs the brief.
 
 `Message` is a str (the plain text, also the fallback when Telegram refuses the HTML) carrying `.html`. Telegram caps a
 message at 4,096 characters; the full brief is cut to stay under it.
@@ -18,13 +20,19 @@ message at 4,096 characters; the full brief is cut to stay under it.
 
 import datetime
 import html
+import logging
+import re
 
-from brief import pd_levels, vix_rank
+from brief import Missing, adr, open_levels, pd_levels, vix_rank
 from pd_levels import pre_auction_levels
 
+logger = logging.getLogger()
 WEEKDAY = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 NAMES = {"strategy-range-liquidity-sweep": "Sweep", "strategy-trend-pullback": "Trend", "strategy-five-ema-short": "5 EMA"}
 ROOM = 3900                    # Telegram's limit is 4,096 characters of text (tags and escapes not counted)
+
+NORMAL_DAY_SESSIONS = 20       # a "normal day" = the mean high - low of this many completed sessions (as shown to Amar)
+MIDDLE = 33                    # "Nifty now": within +-33% of the middle of today's range = CONSOLIDATING
 
 
 class Message(str):
@@ -93,6 +101,131 @@ def _ladder(rows, now_label, now):
     return [f"{lab:<{w}}  {n0(v):>6}" + ("  ◀" if lab == now_label else "") for lab, v in got]
 
 
+# ---- the morning's sections below the top (Amar 2026-12-24) -----------------------------------------------------------
+def _today(x):
+    """(high, low, now) of today so far: the first 15-min candle, stretched by the live price; now None = no live price."""
+    o15 = x.get("opening") if isinstance(x.get("opening"), dict) else None
+    if not o15:
+        raise Missing("no 09:15 15-min candle")
+    chain = x.get("chain") if isinstance(x.get("chain"), dict) else None
+    now = chain.get("spot") if chain else None
+    prices = [now] if now else []
+    return max([o15["high"]] + prices), min([o15["low"]] + prices), now or None
+
+
+def next_levels(x):
+    """The two nearest daily highs above / lows below that no later session has traded through, beyond PDH / PDL and
+    beyond today's prices so far. -> (title, table, lines)"""
+    daily = x.get("daily") if isinstance(x.get("daily"), list) else None
+    if not daily:
+        raise Missing("no daily candles")
+    pdh, pdl = pd_levels(x)
+    hi, lo, _ = _today(x)
+    highs, lows = open_levels(daily)
+    last = daily[-1]["ts"]                   # yesterday itself is PDH / PDL, in the top already
+    above = sorted((b for b in highs if b["ts"] != last and b["high"] > max(pdh, hi)), key=lambda b: b["high"])[:2]
+    below = sorted((b for b in lows if b["ts"] != last and b["low"] < min(pdl, lo)), key=lambda b: -b["low"])[:2]
+
+    def day(b):
+        d = x["ist_date"](b["ts"])
+        return f"{d.day} {d:%b}" + ("" if d.year == x["today"].year else f" {d.year}")
+
+    table = []
+    for side, rows, k in (("Above", above, "high"), ("Below", below, "low")):
+        if not rows:
+            table.append(f"{side}  none stored")
+        table += [f"{side if i == 0 else '':<5}  {n0(b[k])}  {day(b)} {k}" for i, b in enumerate(rows)]
+    return "NEXT LEVELS (beyond PDH / PDL)", table, []
+
+
+def _oi_word(ce, pe):
+    ce, pe = round(ce, 1), round(pe, 1)
+    if ce == pe:
+        return ""
+    if ce >= 0 and pe >= 0:
+        return "calls added more" if ce > pe else "puts added more"
+    if ce <= 0 and pe <= 0:
+        return "calls cut more" if ce < pe else "puts cut more"
+    return "calls added, puts cut" if ce > pe else "puts added, calls cut"
+
+
+def options(x):
+    """What changed in the weekly chain since yesterday's last snapshot. -> (title, table, lines)"""
+    c, p = x.get("chain"), x.get("prev_snap")
+    if not isinstance(c, dict):
+        raise Missing("no option chain")
+    if not isinstance(p, dict) or not p:
+        raise Missing("no snapshot of yesterday")
+    s, title = c["summary"], "OPTIONS since yesterday's close"
+    if p.get("near_expiry_ts") is None or x["ist_date"](p["near_expiry_ts"]) != c["expiry"]:
+        return title, [], ["New weekly expiry today: nothing to compare with yesterday"]
+    ce = (s["ce_oi_total"] / p["near_ce_oi_total"] - 1) * 100
+    pe = (s["pe_oi_total"] / p["near_pe_oi_total"] - 1) * 100
+    word = _oi_word(ce, pe)
+    table = [f"Call OI  {ce:>+6.1f}%", f"Put OI   {pe:>+6.1f}%" + (f"  {word}" if word else ""),
+             f"PCR      {p['near_pcr_oi']:.2f} → {s['pcr_oi']:.2f}"]
+    moved = [f"{lab}: {n0(a)} → {n0(b)}" for lab, a, b in
+             (("Call wall", p["near_max_oi_call"], s["max_oi_call"]), ("Put wall", p["near_max_oi_put"], s["max_oi_put"]),
+              ("Max pain", p["near_max_pain"], s["max_pain"])) if float(a) != float(b)]
+    return title, table, moved or ["Walls and max pain: unchanged"]
+
+
+def range_place(hi, lo, now):
+    """Where `now` is in today's range: -100% = the low, 0 = the middle, +100% = the high."""
+    pct = round((2 * (now - lo) / (hi - lo) - 1) * 100)
+    word = "TRADING NEAR THE HIGH" if pct > MIDDLE else "TRADING NEAR THE LOW" if pct < -MIDDLE else "CONSOLIDATING"
+    return f"Nifty now: {word}, {f'{pct:+d}' if pct else '0'}% of the range"
+
+
+def day_range(x):
+    """How far a normal day could stretch ("Day high" / "Day low", Amar's words: where a normal-sized day would end, not
+    today's actual high / low), and where price is in today's range. -> (title, table, lines)"""
+    hi, lo, now = _today(x)
+    daily = x.get("daily") if isinstance(x.get("daily"), list) else []
+    normal, rng = adr(daily, NORMAL_DAY_SESSIONS), hi - lo
+    row = lambda lab, v, tail="": f"{lab:<8}  {v}{tail}"  # noqa: E731
+    table = []
+    if rng < normal:
+        pct = lambda v: f" ({(v / now - 1) * 100:+.2f}%)" if now else ""  # noqa: E731
+        up, down = lo + normal, hi - normal
+        table = [row("Day high", n0(up), pct(up)), row("Day low", n0(down), pct(down))]
+    lines = [] if rng < normal else ["Already bigger than a normal day"]
+    # each on its own, a blank line around it, its numbers bold (Amar 2026-12-24; Telegram drops blank lines at the very end)
+    lines += ["", f"Range so far: {n0(rng)} pts (normal day: {n0(normal)})",
+              "", range_place(hi, lo, now) if now and rng > 0 else "Nifty now: missing (no live price)"]
+    return "DAY RANGE", table, lines
+
+
+def _bold_numbers(t):
+    return re.sub(r"[+-]?\d[\d,]*%?", lambda m: f"<b>{m.group()}</b>", t)
+
+
+def _morning_message(top, ladder, after, x):
+    """The top exactly as before, then the three sections. A section that cannot be built is one "missing" line: an
+    absent input is already reported (brief.build's gaps), anything else is a bug and is logged at ERROR here."""
+    esc = lambda t: html.escape(t, quote=False)  # noqa: E731
+    parts = [([t for t, _ in top], "\n".join(f"<b>{esc(t)}</b>" if b else esc(t) for t, b in top))]
+    # Not <pre>: Telegram puts a COPY CODE button under it (Amar 2026-12-24). A quote box of monospaced lines instead.
+    pre = lambda rows: "<blockquote>" + "\n".join(f"<code>{esc(r)}</code>" for r in rows) + "</blockquote>"  # noqa: E731
+    if ladder:
+        parts.append((ladder, pre(ladder)))
+    if after:
+        parts.append(([t for t, _ in after], "\n".join(f"<b>{esc(t)}</b>" if b else esc(t) for t, b in after)))
+    for name, section in (("NEXT LEVELS", next_levels), ("OPTIONS", options), ("DAY RANGE", day_range)):
+        try:
+            title, table, lines = section(x)
+        except Exception as exc:  # noqa: BLE001 - one section never costs the others
+            if not isinstance(exc, Missing):
+                logger.error("morning brief: the %s section FAILED: %s", name, exc, exc_info=True)
+            title, table, lines = name, [], [f"missing - {exc}" if isinstance(exc, Missing) else "missing"]
+        parts.append((["", title] + table + lines,
+                      "\n".join([f"\n<b>{esc(title)}</b>"] + ([pre(table)] if table else []) +
+                                [_bold_numbers(esc(t)) if t.startswith(("Range so far", "Nifty now")) else esc(t) for t in lines])))
+    m = Message("\n".join("\n".join(rows) for rows, _ in parts))
+    m.html = "\n".join(h for _, h in parts)
+    return m
+
+
 # ---- 09:35 ----------------------------------------------------------------------------------------------------------
 def morning(x, text):
     today = x["today"]
@@ -123,7 +256,7 @@ def morning(x, text):
     if _ok(v):
         rank = _try(lambda: vix_rank(x["vix_daily"], x["today_start"], v["value"], x["vix_rank_sessions"]))
         after.append((f"VIX {v['value']:.2f}" + (f" ({rank[1]:+.1f}%)" if rank else ""), False))
-    return _compose(top, ladder, after, "More: old highs and lows, FVGs, yesterday's option chain, ADR, regime", text)
+    return _morning_message(top, ladder, after, x)
 
 
 # ---- ~15:45 ---------------------------------------------------------------------------------------------------------

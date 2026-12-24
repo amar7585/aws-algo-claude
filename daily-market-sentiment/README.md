@@ -83,6 +83,53 @@ the stored day (`preview_1221.py`); the layout fallback and the HTML / 400 sends
 rebuilt both briefs for all 16 sessions 12-01..12-22 from Neon (read-only): ALL PASS. One sample of each brief was sent
 to Telegram and accepted as HTML.
 
+### The morning's part below VIX — DEPLOYED Thu 2026-12-24 11:43:15 IST (CodeSha256 `NfjLaI/v…`, rollback = version 6 `pb7tmDf4…`)
+
+First live morning brief: Mon 2026-12-28 (12-25 is a holiday).
+
+Amar 2026-12-24: the long block below the top was "not readable, not useful". Agreed line by line, then "Build and test".
+The top is unchanged, character for character. The tap-to-open block is replaced by three short sections, always visible
+(the evening brief keeps its block):
+
+```
+NEXT LEVELS (beyond PDH / PDL)
+Above  25,610  22 Dec high
+       25,761  21 Dec high
+Below  25,248  22 Dec low
+       25,105  19 Nov low
+
+OPTIONS since yesterday's close
+Call OI   +11.2%
+Put OI     +8.5%  calls added more
+PCR      0.95 → 0.93
+Walls and max pain: unchanged
+
+DAY RANGE
+Day high  25,700 (+0.96%)
+Day low   25,215 (-0.95%)
+
+Range so far: 78 pts (normal day: 282)      (the numbers of these two lines in bold)
+
+Nifty now: CONSOLIDATING, -2% of the range
+```
+
+- **No COPY CODE button:** Telegram adds one under `<pre>`; the tables (the top ladder too) are a `<blockquote>` of
+  `<code>` lines, same columns.
+- **NEXT LEVELS:** the two nearest daily highs / lows no later session has traded through (`brief.open_levels`), beyond
+  PDH / PDL and today's prices so far.
+- **OPTIONS:** today's chain against yesterday's last poller snapshot; a wall or max pain that moved is shown old → new;
+  on the first day of a new weekly expiry it says there is nothing to compare.
+- **DAY RANGE:** normal day = mean high - low of the last 20 daily candles (`NORMAL_DAY_SESSIONS`); "Day high" = today's
+  low + that, "Day low" = today's high - that: how far a normal day could stretch, NOT today's actual high / low.
+- **Nifty now:** -100% = today's low, 0 = the middle, +100% = the high; above +33% `TRADING NEAR THE HIGH`, below -33%
+  `TRADING NEAR THE LOW`, else `CONSOLIDATING`. The thirds are a choice, not measured; it says where price is, not where it goes.
+- A section whose input is absent says "missing - why"; a bug in one section is logged at ERROR and costs only that section.
+- `brief.build` still runs: its gaps are logged at ERROR as before and its text is the fallback if phone.py raises.
+
+**Tested offline 2026-12-24** (`pattern-recorder/replay/out/message-format-2026-12-24/`): all 18 mornings 12-01..12-24 from
+Neon (read-only), the top equal to the live version's, every figure re-derived separately; missing inputs and edge cases
+in `test_phone_unit.py`. ALL PASS. Test briefs sent to Telegram on 12-24; the last one approved ("Looks right").
+
 ## PDH / PDL without the closing auction (2026-12-20)
 
 **LIVE since 2026-12-20 19:27:18 IST** (Amar "Deploy tonight"): CodeSha256 `DFSCBT7E…` (`pd_levels.py` new; `handler`,

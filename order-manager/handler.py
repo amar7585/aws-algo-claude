@@ -39,7 +39,8 @@ on a buy, a quote on a sell (dhan.py, data APIs only: no order, no static IP) - 
 algo.option_paper_position in the SAME transaction, before the message. A Dhan failure
 raises and rolls the whole step back (the caller's retry runs it again). The trade message
 gets one extra option line. The index record and the contract with the callers are
-unchanged.
+unchanged. A STOP MOVE changes no quantity: its one quote (2026-12-24) is only for the open
+P&L in its message, and a failed read leaves that figure out.
 
 Modules:
     positions.py  the state machine (pure)
@@ -136,12 +137,31 @@ def option_step(cursor, sig, row, lot_size, now, dhan):
             "line": opt.line(side, contract["trading_symbol"], units, px, sale), "answer": answer}
 
 
-def phone_message(cursor, sig, row, d, o, pid, option_paper, fallback):
+def stop_move_money(cursor, pid, dhan_factory):
+    """The rupees of a STOP MOVE's message (Amar 2026-12-24): {booked, open}, before charges. `open` needs one live quote,
+    for the message only: when it cannot be read the figure is left out (WARNING, no alert) and the step goes on. One
+    retry, not the usual three, so a slow Dhan cannot use up the function's time and lose the stop move itself."""
+    row = db.lock_option(cursor, pid)
+    if row is None or int(row["open_units"]) == 0:
+        return None
+    fills, sid = row["fills"], str(row["option_security_id"])
+    money = {"booked": opt.booked_rupees(fills), "open": None}
+    try:
+        px = dhan_factory().last_prices(row["exchange_segment"], [sid], retries=1)[sid]
+        money["open"] = opt.sale_rupees(fills, int(row["open_units"]), px)
+    except Exception as exc:  # noqa: BLE001 - only a figure of the message
+        logger.warning("SL MOVED message of position %s goes without the open P&L: %s", pid, exc)
+    return money
+
+
+def phone_message(cursor, sig, row, d, o, pid, option_paper, fallback, dhan_factory):
     """The step's phone message (phone.py), or None = not sent. If phone.py fails, the playbook's own text (`fallback`)
     goes instead, logged at ERROR - a format problem never stops or undoes the step."""
     try:
         after = pos.after(row, d)
-        trade = day = None
+        trade = day = money = None
+        if option_paper and sig["kind"] == pos.STOP_MOVE:
+            money = stop_move_money(cursor, pid, dhan_factory)
         if option_paper and sig["kind"] in phone.EXITS:
             now_opt = o["fields"] if o is not None else (db.lock_option(cursor, pid) if pid is not None else None)
             if now_opt is not None and int(now_opt["open_units"]) == 0 and now_opt["fills"]:
@@ -150,7 +170,7 @@ def phone_message(cursor, sig, row, d, o, pid, option_paper, fallback):
                 trade = {"net": opt.D(now_opt["realized_rupees"]) - opt.D(now_opt["charges_est"]), "bought": buys[-1]["price"],
                          "sold": sells[-1]["price"], "symbol": now_opt["trading_symbol"], "entries": len(buys)}
             day = db.day_closed_options(cursor, sig["session_start"])
-        return phone.build(sig, row, after, o["answer"] if o is not None else None, trade, day)
+        return phone.build(sig, row, after, o["answer"] if o is not None else None, trade, day, money)
     except Exception:  # noqa: BLE001 - reported at ERROR (error-notifier), the old text still goes
         logger.error("the phone format failed for %s %s - the playbook's own text is sent instead", sig["playbook"],
                      sig["kind"], exc_info=True)
@@ -219,7 +239,7 @@ def apply(conn, sig, dry_run, now, send, telegram_enabled=TELEGRAM_ENABLED, opti
             sent = False
             if d.send and d.result in (pos.APPLIED, pos.REJECTED_STORED):
                 # 2026-12-21: the message is phone.py's; `text` (the playbook's own words) is only its fallback
-                text = phone_message(cursor, sig, row, d, o, pid, option_paper, text)
+                text = phone_message(cursor, sig, row, d, o, pid, option_paper, text, dhan_factory)
                 if text is None:
                     logger.info("%s %s: no phone message for this step (phone.py)", sig["playbook"], sig["kind"])
                 elif dry_run:
