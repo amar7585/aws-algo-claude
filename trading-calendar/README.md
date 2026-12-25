@@ -8,7 +8,7 @@ whether today is a trading day at all.
 |---|---|
 | Table | `algo.trading_holiday` |
 | Project | **AI Trader APP** `nameless-mountain-15353651`, database `Algo` |
-| Rows | 16 weekday holidays, all of 2026 — applied 2026-09-13 |
+| Rows | 26 weekday holidays: 16 of 2026 (applied 2026-09-13), 10 of 2027 (applied 2026-12-25) |
 | Source | NSE's annual trading holiday circular |
 | Refresh | by hand, once a year — there is no loader |
 
@@ -74,10 +74,14 @@ gains a year once a release picks the circular up, so in December the
 hand-transcribed list will be ahead of it and there will be nothing to check
 against until then.
 
-## Coverage ends 2026-12-31
+## Coverage ends 2027-12-31
 
-From 2027-01-01 this table answers "no row" for every date, which reads as
-"trading day" — so the system keeps running and treats 2027's holidays as
+2027's 10 rows come from NSE's holidays page and three news reports of circular NSE/CMTR/78111, because the PDF could not
+be opened. Fri 2027-10-29 (Diwali Laxmi Pujan) is missing from NSE's page and rests on the reports; check it against the
+circular before October. Details are in `seed_2027.sql`.
+
+From 2028-01-01 this table answers "no row" for every date, which reads as
+"trading day" — so the system keeps running and treats 2028's holidays as
 normal sessions until someone reseeds. Noisy, not silent, which is the right
 way round, but it does need doing.
 
@@ -107,5 +111,6 @@ do this.
 ```
 schema.sql        the table
 seed_2026.sql     16 rows, transcribed from NSE's circular — the seed
+seed_2027.sql     10 rows, from NSE's holidays page and reports of its circular
 generate_seed.py  cross-check for a transcription (laptop only, never in Lambda)
 ```

@@ -13,7 +13,7 @@ deterministic to read.
 |---|---|
 | [instrument-master-loader](instrument-master-loader/README.md) | **running** — monthly, 16,656 instruments in the 2026-12-01 load |
 | [auth-dhan-broker](auth-dhan-broker/README.md) | **running** — TOTP token to SSM, weekdays 07:30 Mon → 08:30 Fri; also the holiday gate that arms the day's schedules |
-| [trading-calendar](trading-calendar/README.md) | **live** — `algo.trading_holiday`, all 16 NSE holidays for 2026 |
+| [trading-calendar](trading-calendar/README.md) | **live** — `algo.trading_holiday`, 26 NSE weekday holidays: 16 for 2026, 10 for 2027 |
 | [daily-market-sentiment](daily-market-sentiment/README.md) | **running** — daily candles + daily read + the morning brief, weekdays 09:35; the evening brief, 15:45 (since 2026-11-23). Since 2026-12-20 PDH / PDL leave out the closing auction |
 | [neon-db-driver layer](layers/neon-db-driver/README.md) | **built** — pg8000 |
 | [neon-access layer](layers/neon-access/README.md) | **built** — shared epoch/IST, Neon connection, SSM reads |
@@ -47,7 +47,7 @@ deterministic to read.
 |---|---|
 | [instrument-master-loader](instrument-master-loader/README.md) | Configuration, deployment, porting notes, the known `FUTIDXBSE` rule gap |
 | [auth-dhan-broker](auth-dhan-broker/README.md) | Token refresh flow, why the holiday decision lives here, why `UpdateSchedule` replaces rather than patches, IAM, measured API findings |
-| [trading-calendar](trading-calendar/README.md) | Why a row means closed and absence means trading, why `trade_date` is a `date` and not epoch, reseeding, the 2026-12-31 coverage cliff |
+| [trading-calendar](trading-calendar/README.md) | Why a row means closed and absence means trading, why `trade_date` is a `date` and not epoch, reseeding, the 2027-12-31 coverage cliff |
 | [daily-market-sentiment](daily-market-sentiment/README.md) | The measured Dhan API facts, why `expected_move` comes from VIX, why the score is not a forecast |
 | [intraday-data-loader](intraday-data-loader/README.md) | The one-line schedule rule, why partial candles are stored, how the current-month future resolves itself |
 | [error-notifier](error-notifier/README.md) | Why a log subscription beats a catch block, the feedback-loop guard, noise suppression |
@@ -164,6 +164,7 @@ aws-algo-claude/
 ├── trading-calendar/             reference data: exchange holidays (no Lambda)
 │   ├── schema.sql                algo.trading_holiday
 │   ├── seed_2026.sql             16 holidays, from NSE's circular
+│   ├── seed_2027.sql             10 holidays, applied 2026-12-25
 │   ├── generate_seed.py          transcription cross-check — laptop only
 │   └── README.md
 └── layers/
