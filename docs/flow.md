@@ -32,7 +32,7 @@ flowchart TD
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
         TREND["<b>strategy-trend-pullback</b><br/><i>invoked on day_trend up/down,<br/>and on ticks while it holds a position</i>"]
         FIVE["<b>strategy-five-ema-short</b><br/><i>invoked on every 5-min tick<br/>since 2026-12-20, paper, 1 lot</i>"]
-        REC["<b>pattern-recorder</b> v2.1, rules v2.3<br/><i>invoked on each 5-min tick<br/>live since 2026-11-09 16:04<br/>no Telegram since 2026-11-23</i>"] --> PEV[("pattern_events")]
+        REC["<b>pattern-recorder</b> v2.1, rules v2.4<br/><i>invoked on each 5-min tick<br/>live since 2026-11-09 16:04<br/>no Telegram since 2026-11-23</i>"] --> PEV[("pattern_events")]
         REC -->|"Event: each alert, once"| RM
         REC -->|"Event: every tick, last step"| RM
         RC[("risk_control<br/><i>kill switch, limits</i>")] -.-> RM
@@ -405,10 +405,11 @@ once.
 fifteen-minute and 15:15 hourly bars have only just closed. Without a later run
 they would stay partial in the database permanently.
 
-**From 15:15 the index candles are not trading.** NSE's closing auction (since 2026-08-03) freezes the
-index: the 15:15 and 15:20 candles are flat and the 15:25 candle jumps to the official close. The loader stores
-them as they come. Whatever decides a trade leaves them out: every trade is out at the 15:10 candle's close, and PDH / PDL
-stop before 15:15. See
+**From 15:15 to 15:30 no trade is decided.** From 2026-08-03 to 2026-12-04 NSE's closing auction froze the
+index there: the 15:15 and 15:20 candles were flat and the 15:25 candle jumped to the official close. Since Mon
+2026-12-07 the auction runs after 15:30 and these candles trade normally. The loader stores them as they come.
+Every trade is out at the 15:10 candle's close. PDH / PDL stop before 15:15 for sessions to 2026-12-04 and before
+15:30 from 2026-12-07. See
 [architecture.md](architecture.md#the-closing-auction-the-index-stops-at-1515).
 
 **The index is stored before the future is resolved.** Resolving the future
@@ -460,7 +461,7 @@ flowchart TD
     PD --> TURN{"abnormal-volume reversal<br/>+ buildup/OI confirm?"}
     TURN -->|"no turn"| STAND(["stand down, log the reason"])
     TURN -->|"confirmed turn"| TLOG(["log it<br/><i>log-only since 2026-11-09 16:04</i>"])
-    POLL(["intraday-fno-poller tick<br/><b>Event invoke</b>, every 5 min"]) --> REC["<b>pattern-recorder</b> v2.1, rules v2.3<br/><i>re-derive the session, upsert</i>"]
+    POLL(["intraday-fno-poller tick<br/><b>Event invoke</b>, every 5 min"]) --> REC["<b>pattern-recorder</b> v2.1, rules v2.4<br/><i>re-derive the session, upsert</i>"]
     REC --> PEV[("pattern_events")]
     REC --> ALERT{"new event at a key level<br/>that day_trend allows?"}
     ALERT -->|"yes, once"| RM["<b>risk-manager</b> (since 2026-11-23)<br/><i>reads risk_control + today's positions</i>"]

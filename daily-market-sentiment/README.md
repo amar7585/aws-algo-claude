@@ -187,7 +187,7 @@ minute. First row on it: the Mon 2026-12-21 09:35 run. Every row before that hol
 Smoke 19:27 IST on Sunday: HTTP 200, every module imports, the weekend gate returned. The new read has not run live yet.
 
 `pd_high` / `pd_low` are the highest high and lowest low of the previous session's stored 5-min index
-candles that start **before 15:15** ([`pd_levels.py`](pd_levels.py)). Both briefs print the same values.
+candles that start **before 15:30** (before 15:15 for sessions to 2026-12-04; [`pd_levels.py`](pd_levels.py)). Both briefs print the same values.
 
 - **Why:** since 2026-08-03 the index is frozen from 15:15 and its 15:25 candle jumps to the official close. On
   23 of 94 sessions (to 2026-12-16) that price was the day's printed high or low, by up to 165 points. On the 12
@@ -195,13 +195,20 @@ candles that start **before 15:15** ([`pd_levels.py`](pd_levels.py)). Both brief
 - **What to expect:** PDH / PDL differ from the daily chart after such a day, about 1 in 4. The brief's "open
   highs / lows" still list the printed ones.
 - **Unchanged:** `pd_close`, `candle_daily`, `range_used`, the gap, the swings, ADR and the FVGs.
-- **Missing candles:** a weekday needs all 72 candles from 09:15 to 15:10. If any is missing, the printed high /
+- **Missing candles:** a weekday needs all 75 candles from 09:15 to 15:25 (to 2026-12-04: 72, to 15:10). If any is missing, the printed high /
   low are used and the reason is logged at ERROR, so error-notifier tells the phone. The run goes on: without a
   daily row no playbook trades.
-- **Special sessions:** a weekend session (Muhurat) uses its candles before 15:15, or all of them when it ran
+- **Special sessions:** a weekend session (Muhurat) uses its candles before the cut, or all of them when it ran
   wholly after. A special session on a *weekday* holiday falls back to the printed level with the ERROR.
-- **Same cut in two places:** `pattern-recorder/structure.py` `day_levels()` (rules v2.3) applies it too. Deploy
+- **Same cut in two places:** `pattern-recorder/structure.py` `day_levels()` (rules v2.4) applies it too. Deploy
   both together; change both or neither.
+- **The cut moves to 15:30 for sessions from 2026-12-07 (Amar, 2026-12-25) - LIVE since 2026-12-25
+  10:29:26 IST** (Amar "Deploy now", a market holiday): CodeSha256 `FYjTO03Q…`, **rollback version 8** = `tJQoYh6h…`,
+  together with pattern-recorder version 6. First run on it: Mon 2026-12-28 09:35. NSE moved the auction to after 15:30 on Mon 2026-12-07, so 15:15-15:30 is real trading
+  again; on the 14 sessions to 12-24 the 15:15 cut missed the day's high or low on 7, by up to 20.75 points. Sessions
+  to 12-04 keep 15:15. Tested on 98 days of daily rows and
+  briefs (6 mornings change, only PDH / PDL) and 35 complete sessions through the whole chain, in
+  `pattern-recorder/replay/out/pd-cut-1530-2026-12-25/` (git-ignored).
 - **Measured** (32 sessions, 1 ITM option after charges): worst day -11,463 -> -12,147, drawdown -25,207 ->
   -27,526 (both one stopped trade, 2026-12-17), total +54,257 -> +56,629. Not a proven gain: it was chosen for
   what the level means. Details in `pattern-recorder/replay/out/pdh-before-auction-2026-12-20/` (git-ignored).
@@ -275,7 +282,7 @@ daily read, no width profile) and the brief itself is not stored (every number i
 | OPTION CHAIN | the first stored 5-min snapshot -> **the chain read live** | ATM, call wall and put wall **with the OI at each**, max pain, PCR on the current weekly expiry (EXPIRY TODAY). If the read fails: the last stored snapshot, marked, and logged at ERROR |
 | THE DAY'S READ | `intraday_sentiments` | day_trend through the day's 15-min rows |
 | TRADES | `position_master` | the day's paper positions with lot-points (P2a: the sweep). Trend-playbook trades are recorded from P2b. **The ALERTS count was dropped 2026-11-23** with the raw pattern alerts (Amar: "remove completely those messages from code ... stick with the new flow"); `pattern_events` is no longer read. Deployed 2026-11-23 23:33:18 IST, see below |
-| NEXT SESSION | the day + the expiry list | PDH / PDL for tomorrow ([cut at 15:15](#pdh--pdl-without-the-closing-auction-2026-12-20)), and the next weekly expiry. No PDC since 2026-12-23: the official close is not out at 15:45 |
+| NEXT SESSION | the day + the expiry list | PDH / PDL for tomorrow ([without the auction](#pdh--pdl-without-the-closing-auction-2026-12-20)), and the next weekly expiry. No PDC since 2026-12-23: the official close is not out at 15:45 |
 | SYSTEM | counts | 5-min candles, 15-min rows (+ option rows), 5-min option snapshots stored today |
 
 **2026-11-23: the ALERTS line dropped.** It counted the raw pattern alerts sent to Telegram, which no

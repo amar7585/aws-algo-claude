@@ -30,8 +30,8 @@ THE SECTIONS, in order:
                 sweep) with lot-points; trend trades are recorded from P2b. The
                 ALERTS count (raw pattern alerts sent to Telegram) was dropped
                 2026-11-23 with those alerts (Amar: "stick with the new flow")
-  NEXT SESSION  PDH / PDL for tomorrow (cut at 15:15, as tomorrow's daily read stores
-                them), and the next weekly expiry. No PDC: the official close is
+  NEXT SESSION  PDH / PDL for tomorrow (without the auction, as tomorrow's daily read
+                stores them), and the next weekly expiry. No PDC: the official close is
                 not out yet
   SYSTEM        what was stored today: 5-min candles, 15-min rows, 5-min snapshots
 ASCII only, like every message this repo sends.

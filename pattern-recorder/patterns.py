@@ -53,7 +53,9 @@ from structure import BAR_SECONDS, SUPPORT, RESISTANCE
 #                     levels named in its other_levels. Only C2s are added.
 #   v2.3  2026-12-20  PDH/PDL leave out the previous session's closing auction
 #                     (its index bars from 15:15). Everything else unchanged.
-RULES_VERSION = "v2.3"
+#   v2.4  2026-12-25  that cut is 15:30, not 15:15, for a previous session from
+#                     2026-12-07 on (NSE moved the auction). Nothing else changed.
+RULES_VERSION = "v2.4"
 
 # ---- tunables. PROVISIONAL, env-overridable (definitions section 11) --------
 # Single-bar shapes need a real range: on a 5-pt bar a "doji" is noise. 0.03% is

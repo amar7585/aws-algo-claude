@@ -12,6 +12,8 @@ Section 1 is built for every playbook: since P2b (2026-11-23) the risk manager o
 
 ### What the market does (measured 2026-11-20, read-only)
 
+> **NSE moved the auction to after 15:30 on Mon 2026-12-07.** The index trades normally from 15:15 again. The figures below are for the sessions before that. The rule itself (no new trade after 15:00, out at 15:15) stands.
+
 Since **2026-08-03** NSE has run a closing auction. The NIFTY stocks stop continuous trading at 15:15. The index is calculated from their prices, so it stops moving until the official close lands. The measurements below use **price only, not volume**.
 
 | NIFTY index, 5-min candles | Before 08-03 (34 sessions) | Since 08-03 (76–77 sessions) |
@@ -133,7 +135,7 @@ Since 2026-11-22 (see "Order" below), it starts as a **paper-mode position recor
 | Item | State |
 |---|---|
 | **Runbook scoring at the auction close.** [session-observation-runbook.md](session-observation-runbook.md) resolved a row at "the 15:25 close if none", which is the auction print. Scoring at the 15:10 close re-scores 3 of 17 rows: 11-16 from +0.38% to +0.10%, 11-19 from +0.99% to +0.94%, 11-20 from +1.07% to +1.01% | **done 2026-11-23** (Amar: "Yes, re-score"). The runbook now resolves at the 15:10 candle's close, and the 3 rows are re-scored with their old values in `notes`. Outcome and agreement are unchanged; row 13 stays `reversal` at +0.10% |
-| **Index PDH/PDL can be auction prints** (17 of 76 sessions) | **done, live since 2026-12-20 19:27** (Amar: "Deploy tonight"). PDH/PDL are the previous day's high/low before 15:15 in `daily-market-sentiment` and `pattern-recorder` (rules v2.3). Kept as printed until then. Why: the future rarely traded at the auction price. See [the README](../daily-market-sentiment/README.md#pdh--pdl-without-the-closing-auction-2026-12-20) |
+| **Index PDH/PDL can be auction prints** (17 of 76 sessions) | **done, live since 2026-12-20 19:27** (Amar: "Deploy tonight"). PDH/PDL are the previous day's high/low before 15:15 in `daily-market-sentiment` and `pattern-recorder` (rules v2.3). Kept as printed until then. Why: the future rarely traded at the auction price. **A 15:30 cut for sessions from 2026-12-07 is live since 2026-12-25 10:29 (Amar: "Deploy now"; rules v2.4).** See [the README](../daily-market-sentiment/README.md#pdh--pdl-without-the-closing-auction-2026-12-20) |
 | **F&O trades to 15:40**, but every component stops at 15:30, so the futures' 15:30 / 15:35 bars are never stored | separate decision, not taken |
 | Classifier and sentiment rows at 15:15 / 15:25, pattern-detector (log-only), the poller's basis at 15:20 / 15:25 | cosmetic: nothing acts on them after 15:00. No change |
 | [architecture.md](architecture.md#the-closing-auction-the-index-stops-at-1515) / [flow.md](flow.md) describing the freeze | **done 2026-12-21** |

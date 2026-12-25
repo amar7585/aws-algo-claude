@@ -49,8 +49,13 @@ SWING_K = int(os.environ.get("V2_SWING_K", "2"))
 # ---- fixed facts about the session, not tunables ----------------------------
 SESSION_OPEN_MINUTE = 9 * 60 + 15
 ORB_END_MINUTE = 9 * 60 + 30        # opening range = the 09:15 15-min bar
-INDEX_FROZEN_MINUTE = 15 * 60 + 15  # NSE closing auction from 2026-08-03
+INDEX_FROZEN_MINUTE = 15 * 60 + 15  # NSE closing auction 2026-08-03..12-04; basis_at keeps it
 LAST_LIVE_INDEX_MINUTE = 15 * 60 + 10
+# PDH/PDL: where continuous index trading ends. NSE moved the auction to after
+# 15:30 on Mon 2026-12-07. Same three values as daily-market-sentiment/pd_levels.py.
+PD_CUT_MINUTE_OLD = 15 * 60 + 15    # sessions to 2026-12-04
+PD_CUT_MINUTE = 15 * 60 + 30        # sessions from 2026-12-07
+PD_CUT_MOVED_TS = 1796581800        # 2026-12-07 00:00 IST
 
 # Level names. Highs and lows of a pair are kept apart only for the record; a
 # level's ROLE (support / resistance) comes from where price is, not its name.
@@ -194,17 +199,23 @@ def structure_15m(swings, ts):
 
 # ---- levels ------------------------------------------------------------------
 
+def pd_cut_minute(ts):
+    """The IST minute from which the bars of ts's session do not count for PDH/PDL."""
+    return PD_CUT_MINUTE if int(ts) >= PD_CUT_MOVED_TS else PD_CUT_MINUTE_OLD
+
+
 def day_levels(prev_session_bars, session_bars):
     """
     The fixed levels of a session: PDH/PDL and the opening range. Both come from
     the bars the caller passes - the INDEX's since v2.1.
 
     PDH/PDL are the previous session's high/low BEFORE the closing auction (v2.3,
-    Amar 2026-12-20): from 15:15 the index is frozen and its 15:25 bar jumps to
-    the official close, a price the future mostly never traded at. A session with
-    no bar before 15:15 (an evening special session) keeps all of its bars. The
-    same cut as daily-market-sentiment/pd_levels.py, which sets the pd_high /
-    pd_low the playbooks use - change both or neither.
+    Amar 2026-12-20), whose price the future mostly never traded at. The cut is
+    15:15 for a session to 2026-12-04 and 15:30 from 2026-12-07, when NSE moved
+    the auction (v2.4, Amar 2026-12-25). A session with no bar before the cut (an
+    evening special session) keeps all of its bars. The same cut as
+    daily-market-sentiment/pd_levels.py, which sets the pd_high / pd_low the
+    playbooks use - change both or neither.
     The opening range is the 09:15, 09:20 and 09:25 bars; it exists only when
     all three do, and only from 09:30.
 
@@ -216,7 +227,8 @@ def day_levels(prev_session_bars, session_bars):
     levels = []
     if prev_session_bars:
         start = session_bars[0]["ts"] if session_bars else None
-        traded = [b for b in prev_session_bars if ist_minute(b["ts"]) < INDEX_FROZEN_MINUTE] or prev_session_bars
+        cut = pd_cut_minute(prev_session_bars[0]["ts"])
+        traded = [b for b in prev_session_bars if ist_minute(b["ts"]) < cut] or prev_session_bars
         levels.append({"name": PDH, "price": max(b["high"] for b in traded), "known_from": start})
         levels.append({"name": PDL, "price": min(b["low"] for b in traded), "known_from": start})
     orb = [b for b in session_bars if SESSION_OPEN_MINUTE <= ist_minute(b["ts"]) < ORB_END_MINUTE]

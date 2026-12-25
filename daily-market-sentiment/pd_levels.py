@@ -9,8 +9,16 @@ candle includes that price, so on 23 of the 94 sessions to 2026-12-16 the printe
 high or low was set in the auction (by up to 165 points). The futures, which trade
 on through it, mostly never got there: on the 12 days with a gap above 25 points
 they came within 10 points of the printed level once. A PDH nobody traded at is not
-a level to trade against, so the levels are the extremes of the candles that START
-BEFORE 15:15.
+a level to trade against, so the levels leave the auction out.
+
+WHERE THE CUT IS (Amar, 2026-12-25). It is where continuous trading ends, and NSE
+moved that on Mon 2026-12-07:
+    sessions to 2026-12-04     candles that START BEFORE 15:15 (auction 15:15-15:30)
+    sessions from 2026-12-07   candles that START BEFORE 15:30 (auction after 15:30)
+On the 14 sessions 2026-12-07..12-24 every index candle from 15:15 on moved and
+carried volume, checked against a fresh Dhan read, and the old cut missed the day's
+high or low on 7 of them, by up to 20.75 points. The date comes from the candles, so
+a replay of an older session keeps its own cut.
 
 ONE DEFINITION, TWO FUNCTIONS. pattern-recorder/structure.py day_levels() applies
 the same cut to the same candles. Change one and the other must change with it, or
@@ -27,8 +35,9 @@ BAR_SECONDS = 300
 IST_OFFSET_SECONDS = 19800
 DAY_SECONDS = 86400
 SESSION_OPEN_MINUTE = 9 * 60 + 15
-AUCTION_START_MINUTE = 15 * 60 + 15  # the index is frozen from here (2026-08-03)
-FULL_SESSION_BARS = (AUCTION_START_MINUTE - SESSION_OPEN_MINUTE) * 60 // BAR_SECONDS  # 72
+CUT_MINUTE_OLD = 15 * 60 + 15        # sessions to 2026-12-04: the index is frozen from here
+CUT_MINUTE = 15 * 60 + 30            # sessions from 2026-12-07: it trades until here
+CUT_MOVED_TS = 1796581800            # 2026-12-07 00:00 IST
 
 
 def ist_minute(ts):
@@ -41,6 +50,11 @@ def is_weekend(ts):
     return ((int(ts) + IST_OFFSET_SECONDS) // DAY_SECONDS + 3) % 7 >= 5
 
 
+def cut_minute(ts):
+    """The IST minute from which the candles of ts's session do not count."""
+    return CUT_MINUTE if int(ts) >= CUT_MOVED_TS else CUT_MINUTE_OLD
+
+
 def pre_auction_levels(bars):
     """
     (high, low, None) from one session's stored 5-min index candles, oldest first -
@@ -48,23 +62,25 @@ def pre_auction_levels(bars):
     to the printed level and SAY so. A missing candle would otherwise give a high
     that is too low with nothing to show for it.
 
-    A weekday must have all 72 candles from 09:15 to 15:10. A weekend session is a
-    special one (Muhurat) with its own hours: its candles must only be unbroken,
-    and when none of them starts before 15:15 there was no day session to separate
-    from an auction, so all of them count.
+    A weekday must have every candle from 09:15 to the cut: 75 of them, the last one
+    15:25 (72, the last one 15:10, to 2026-12-04). A weekend session is a special one
+    (Muhurat) with its own hours: its candles must only be unbroken, and when none of
+    them starts before the cut there was no day session to separate from an auction,
+    so all of them count.
     """
     if not bars:
         return None, None, "no 5-min candle is stored for that session"
-    live = [b for b in bars if ist_minute(b["ts"]) < AUCTION_START_MINUTE]
+    cut = cut_minute(bars[0]["ts"])
+    live = [b for b in bars if ist_minute(b["ts"]) < cut]
     if is_weekend(bars[0]["ts"]):
         live = live or list(bars)
         broken = [b for a, b in zip(live, live[1:]) if b["ts"] - a["ts"] != BAR_SECONDS]
         if broken:
             return None, None, f"{len(broken)} gap(s) in the special session's 5-min candles"
     else:
-        expected = {SESSION_OPEN_MINUTE + 5 * k for k in range(FULL_SESSION_BARS)}
+        expected = set(range(SESSION_OPEN_MINUTE, cut, BAR_SECONDS // 60))
         have = {ist_minute(b["ts"]) for b in live}
         if have != expected:
-            return None, None, (f"{len(have & expected)} of the {FULL_SESSION_BARS} 5-min candles before "
-                                f"15:15 are stored")
+            return None, None, (f"{len(have & expected)} of the {len(expected)} 5-min candles before "
+                                f"{cut // 60}:{cut % 60:02d} are stored")
     return max(b["high"] for b in live), min(b["low"] for b in live), None

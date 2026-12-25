@@ -43,7 +43,7 @@ Two planes run on different clocks and are deliberately **not** coupled:
 | Intraday classification | on each snapshot, 25×/day | invoke from `intraday-market-sentiment` | **built** |
 | Turn detection | on each snapshot, 25×/day | invoke from `market-classifier` | **built** (log-only since 2026-11-09 16:04: no Telegram, no manager; the Telegram code removed 2026-11-23) |
 | F&O reading, 5-min | every 5 min, 09:36–15:31, 71×/day | EventBridge Scheduler cron (its own trio) | **built** |
-| Pattern recording + alerts (v2.1; rules v2.2 since 2026-11-19, v2.3 since 2026-12-20) | on each 5-min tick, as the poller's last step | invoke from `intraday-fno-poller` (unset = off) | **built** (v2.1 live since 2026-11-09 16:04 — its alerts to Telegram too until 2026-11-23 23:33, since then only on to the strategy plane; v2.0 recorded from 2026-11-06 on the detector's hand-off) |
+| Pattern recording + alerts (v2.1; rules v2.2 since 2026-11-19, v2.3 since 2026-12-20, v2.4 since 2026-12-25) | on each 5-min tick, as the poller's last step | invoke from `intraday-fno-poller` (unset = off) | **built** (v2.1 live since 2026-11-09 16:04 — its alerts to Telegram too until 2026-11-23 23:33, since then only on to the strategy plane; v2.0 recorded from 2026-11-06 on the detector's hand-off) |
 | Risk decision (P2b) | on each v2.1 alert and every 5-min tick, before any routing | invoke from `pattern-recorder` (since 2026-11-23 17:22) | **built, live** — the kill switch (resets each morning), the hard rules (no new trade after 15:00, the 15:15 time exit at the 15:10 close), the limits (O1 since P3, 2026-11-23 18:42: max open 4 / 8 trades a day; the daily loss was 500 point-lots on the index until 2026-11-28 18:08, since then **₹20,000 on the paper option record**, live since Mon 2026-11-30, marked with one batched Dhan quote while an option is open); hands strategy-manager the payload + `run`. Since 2026-12-01 08:53 IST `run` also carries the **trend confidence score** (per side; record only until 2026-12-09; **since 2026-12-09 17:51 IST** structure + levels + VWAP, −3..+3, with each side's lots - +3 → 3, 0..+2 → 2, below 0 → 1 - which size the trend's entries; no mode or limit). **Since 2026-12-02 09:38 IST, lots by the daily-loss room**: a new entry or re-entry takes room // ₹2,392 lots (room = ₹20,000 + the day's option result; at most the playbook's 3; 0 = exit only), and T1 sells all but the last lot - `risk_control.loss_per_lot_rupees`, NULL = off; `run` v2 carries `max_lots`. **Since 2026-12-12 19:39 IST, one open trade per playbook** (Amar 2026-12-12, "we are going to implement that"; it replaced 2026-12-05's one trade at a time): a playbook holding a position (or a sweep WATCHING for its one re-entry) manages it and opens no other, while the other playbook still runs and may open its own - the trend and the sweep can each hold one trade at the same time, never two of one playbook; the limits cover both together; the sweep never opens an idea late |
 | Strategy routing | on each v2.1 alert, once — and on every 5-min tick (since 2026-11-14) | invoke from `risk-manager` since 2026-11-23 (from `pattern-recorder` directly 2026-11-09 → 11-23; unset = off) | **built** (from `pattern-detector` on a confirmed turn until 2026-11-09). An alert routes on its `day_trend`: up/down → the trend playbook, `none` → nothing (the `regime\|bias` registry it went to from 2026-11-09 22:37 was removed with bias, 2026-11-19). Every tick → `TICK_PLAYBOOKS` (the sweep, and the 5 EMA short since 2026-12-20) |
 | Trend pullback playbook | on an alert whose `day_trend` is up or down | invoke from `strategy-manager` (`TREND_PLAYBOOKS`) | **built** (sending since 2026-11-11 16:56; shadow from 2026-11-09 22:33). Since P2b (2026-11-23) also on every tick while it holds a position: its exit mode, the decided trail |
@@ -215,6 +215,12 @@ pair.
 
 ## The closing auction: the index stops at 15:15
 
+> **Changed by NSE on Mon 2026-12-07:** the auction now runs after 15:30, and the index trades normally from 15:15 to
+> 15:30 (all 14 sessions to 12-24, stored candles equal to a fresh Dhan read). The measurements below describe
+> 2026-08-03 to 2026-12-04. The 15:25 candle's close is now the 15:30 price, not the official close. The trading rules
+> are unchanged: no new trade after 15:00, out at 15:15. The PDH / PDL cut is 15:30 for
+> sessions from 2026-12-07 (live since 2026-12-25 10:29).
+
 Since **2026-08-03** NSE ends the cash session with a closing auction. The NIFTY stocks stop continuous
 trading at 15:15, so the index has nothing to move on until the official close lands. In the 5-min index candles
 (measured 2026-11-20, on the 76–77 sessions since 08-03):
@@ -229,7 +235,7 @@ traded. The candles are stored as Dhan sends them, the auction included. Leaving
 | Reader | What it does |
 |---|---|
 | `risk-manager` | no new trade on a candle that closes at or after 15:00; every open trade out at the 15:10 candle's close (`TIME EXIT`), for every playbook |
-| `daily-market-sentiment`, `pattern-recorder` | PDH / PDL are the previous day's high / low **before 15:15** (since 2026-12-20). `pd_close` stays the official close |
+| `daily-market-sentiment`, `pattern-recorder` | PDH / PDL are the previous day's high / low **before the auction** (since 2026-12-20): before 15:15 for sessions to 2026-12-04, before 15:30 from 2026-12-07 (since 2026-12-25). `pd_close` stays the official close |
 | `pattern-recorder` | from 15:15 the future keeps trading while the index stands still, so it keeps the 15:10 basis |
 | `session_observations` | a row still open at the end of the day is scored at the 15:10 candle's close (since 2026-11-23) |
 | the 15-min rows at 15:15 and 15:25, `pattern-detector` | unchanged: they still read the frozen candles, and nothing acts on them after 15:00 |
