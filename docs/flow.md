@@ -26,7 +26,7 @@ flowchart TD
 
     subgraph STRAT["The strategy plane - chained, not scheduled"]
         PD["<b>pattern-detector</b><br/><i>invoked - the two-clock turn rule<br/>LOG-ONLY since 2026-11-09 16:04</i>"]
-        RM["<b>risk-manager</b><br/><i>invoked - kill switch, hard rules, limits<br/>+ the confidence score (2026-12-01; VWAP + trend lots since 2026-12-09)<br/>live since 2026-11-23 17:22</i>"]
+        RM["<b>risk-manager</b><br/><i>invoked - kill switch, hard rules, limits<br/>+ the confidence score (2026-12-01; VWAP + trend lots since 2026-12-09)<br/>no trend, no sweep on an expiry day (2026-12-26)<br/>live since 2026-11-23 17:22</i>"]
         MGR["<b>strategy-manager</b><br/><i>invoked - a PURE ROUTER</i>"]
         OM["<b>order-manager</b><br/><i>sync, one signal per call<br/>the only writer of position_master</i>"]
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
@@ -114,10 +114,10 @@ Read in clock order, a weekday looks like this:
 | immediately after | `pattern-detector` | **invoke** | no table (log only since 2026-11-09 16:04) |
 | 09:36–15:31 every 5 min (71 runs) | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
 | as the poller's last step, every tick (v2.1, live since 2026-11-09 16:04) | `pattern-recorder` | **invoke** | `pattern_events`; then hands each alert and (since 2026-11-14) the tick on — to `risk-manager` since 2026-11-23. Its alerts went to Telegram too until 2026-11-23 23:33 |
-| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only; since 2026-12-02 `max_lots`, the lots the daily-loss room covers) |
+| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only; since 2026-12-02 `max_lots`, the lots the daily-loss room covers; since 2026-12-26 no run for the trend and the sweep on an expiry day) |
 | on each v2.1 alert, once — and on every tick (since 2026-11-14); from `risk-manager` since 2026-11-23 | `strategy-manager` | **invoke** | nothing |
-| then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
-| on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
+| then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23); not on an expiry day (since 2026-12-26) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
+| on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14); not on an expiry day (since 2026-12-26) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-12-20) | `strategy-five-ema-short` | **invoke** | nothing itself: its entry and its exit go to `order-manager` (paper, 1 lot) |
 | on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once) |
 | 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it reads, writes nothing |
@@ -139,7 +139,8 @@ judgement and invokes the detector, which logs. The manager is invoked by
 `pattern-recorder`, once per v2.1 alert, and routes on the alert's `day_trend`
 (no-trend alerts route nowhere since 2026-11-19). Since 2026-11-14 the recorder also hands it every
 tick, which goes to `TICK_PLAYBOOKS` (the sweep, and the 5 EMA short since 2026-12-20)
-whatever the regime.
+whatever the regime. On an expiry day the risk manager leaves the trend and the sweep out (since 2026-12-26),
+so only the 5 EMA short is invoked.
 
 **Why chained rather than four crons.** Each step's input *is* the previous
 step's output. A cron on the sentiment function would have to guess how long
@@ -468,7 +469,7 @@ flowchart TD
     REC -->|"every tick, last step<br/>TICK_HANDOFF_ENABLED"| RM
     RM --> KS{"kill switch on<br/>for this session?"}
     KS -->|"on"| KCL(["close every open position<br/>through order-manager,<br/>strategy-manager NOT invoked"])
-    KS -->|"off"| MODE["each playbook's mode, as run:<br/>entry_exit / exit_only (after 15:00, a limit)<br/>/ force_exit (15:15 time exit, daily loss)"]
+    KS -->|"off"| MODE["each playbook's mode, as run:<br/>entry_exit / exit_only (after 15:00, a limit)<br/>/ force_exit (15:15 time exit, daily loss);<br/>on an expiry day no run for trend and sweep"]
     MODE --> MGR["<b>strategy-manager</b> - a pure router<br/><i>no database, no API, no indicator,<br/>no run = raise</i>"]
 
     MGR --> SRC{"a tick payload?"}
@@ -607,6 +608,16 @@ close is beyond VWAP on both the index and the future on the side, −1 against 
 −3..+3, and each side carries lots (+3 → 3, 0..+2 → 2, below 0 → 1). The trend stands down unless its trigger candle
 closes beyond VWAP on both, and opens the score's lots, cut by `max_lots`; the sweep keeps 3. Modes, limits and exits
 unchanged.
+
+**Since 2026-12-26 17:34 IST, +1 when price is moving away from VWAP.** The close more than one average 5-min candle beyond
+the index's session VWAP on the side, and further that way than three candles earlier: +1, never a minus. The score runs
+−3..+4; the lots rule is unchanged.
+
+**Since 2026-12-26 18:10 IST, trend and sweep are off on expiry days.** On the day the nearest option contract expires (the
+15-min snapshot's `near_expiry_ts` is today, so Monday and monthly expiries count) the risk manager leaves both out of
+`run`: they are not invoked, take no trade and send no message, and the sweep writes no `playbook_alerts` rows. The 5 EMA
+short runs as usual. One of the two that already holds a trade would still follow it, exit only. A missing expiry date raises,
+and no playbook runs on that tick.
 
 **The manager runs only on a v2.1 alert** (since 2026-11-09 16:04). On each
 5-minute poller tick, `pattern-recorder` re-derives the session's pattern events.

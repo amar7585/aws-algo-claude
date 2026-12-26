@@ -29,6 +29,7 @@ The 5 EMA short: price stretches above the 5 EMA at one of four levels, then giv
 
 It is its own playbook with its own one position. It holds no start time, trade count or loss limit itself: the risk manager
 owns when it runs, the 15:00 and 15:15 rules, the daily limits (its own 3 trades a day among them) and the kill switch.
+Since 2026-12-26 it is the only playbook that runs on an expiry day (Amar: "keep 5ema for now").
 
 `signal_key` in `algo.position_master` holds the setup candle and the level(s), for example `1796270400|5EMA|pdh+orh|down`, so
 results can be read per level.

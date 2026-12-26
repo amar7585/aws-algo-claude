@@ -363,6 +363,18 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 
 **Deployed 2026-12-09 17:51 IST** (Amar "Yes, deploy", after the close): pattern-recorder `K+UvjoKq…`, risk-manager `9gCgIbkB…`, strategy-trend-pullback `r5wmb68y…`, order-manager `/NbCNtDU…`, in that order; rollback versions 4 / 5 / 8 / 4, in reverse order. Runner sections V and L. First live run Thu 2026-12-10.
 
+### Trend and sweep off on expiry days (deployed 2026-12-26)
+
+**Why:** Amar 2026-12-26, after the expiry-day numbers in the price-behaviour journal: "we will do one thing we will disable sweep and trend playbook on expiry keep 5ema for now and we will introduce new playbook for expiry trades only" -> "Yes, deploy it".
+
+**The rule** ([risk-manager README](../risk-manager/README.md)): on the day the nearest option contract expires (the stored `near_expiry_ts`, never the weekday) the risk manager gives the trend and the sweep no run. The 5 EMA short and every limit stay as they are.
+
+**Measured, losses first** (whole-chain replay, 37 sessions 11-02..12-24, 8 of them expiry days, today's rules, option ₹): worst day −11,463 -> −9,828, drawdown −25,631 -> −17,461, losing days 16 -> 16, total +77,829 -> +70,239. It is a loss cut that costs some profit, not proof that the trend fails on expiry: its gap to other days would come by luck about 18% of the time. The sweep took no trade on any of the 12 expiry days since 2026-10-01.
+
+**Deployed Sat 2026-12-26 18:10 IST:** risk-manager `j0QI9Mk6…` only (rollback version 10 = `UkeBz+kS…`); no setting, migration or control row. Runner sections H2 and H4. First expiry day live Tue 2026-12-29.
+
+**Open: the playbook for expiry days only.** Agreed in principle by the words above. Its rules are Amar's and not given yet; nothing is designed. `order-manager` buys the next weekly on an expiry day, so trading the contract that expires that day would need a change there too.
+
 ### Build order
 
 | Phase | What | State |

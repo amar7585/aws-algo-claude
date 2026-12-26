@@ -15,6 +15,9 @@ entry and exit strategies (stop, target, exit conditions) and close their own po
                  force_exit("DAILY LOSS EXIT") and no new trade for the rest of the day
                  One playbook's own trades per day (2026-12-20, config.MAX_TRADES_PER_PLAYBOOK: the 5 EMA short 3): at its
                  limit THAT playbook gets exit_only, the others are not touched
+  expiry day     (2026-12-26, config.OFF_ON_EXPIRY_DAY: the trend and the sweep) on the day the nearest option contract
+                 expires those playbooks get no run at all: no trade, no REJECTED message. One holding a trade keeps
+                 following it, exit_only. The day comes from the snapshot's near_expiry_ts, never from the weekday
   modes          entry_exit | exit_only (with why) | force_exit (with the reason; no entries either)
   one trade      ONE OPEN TRADE PER PLAYBOOK (Amar 2026-12-12: "yes measure one open trade per playbook" ->
                  "we are going to implement that" -> "ok then go ahead"; it replaced the 2026-12-03 rule "only the
@@ -34,8 +37,8 @@ THAT playbook holds a trade).
 import datetime
 import decimal
 
-from config import (MAX_TRADES_PER_PLAYBOOK, NO_NEW_TRADE_FROM_CLOSE, RUN_VERSION, SESSION_CLOSE, TICK_SOURCE,
-                    TIME_EXIT_CANDLE)
+from config import (MAX_TRADES_PER_PLAYBOOK, NO_NEW_TRADE_FROM_CLOSE, OFF_ON_EXPIRY_DAY, RUN_VERSION, SESSION_CLOSE,
+                    TICK_SOURCE, TIME_EXIT_CANDLE)
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 OPEN, WATCHING, CLOSED, REFUSED = "OPEN", "WATCHING", "CLOSED", "REFUSED"
@@ -62,6 +65,16 @@ def previous_session_close(session_start, holidays):
 def kill_switch_on(control, prev_close):
     """On for this session: the row in force says on, and it was set after the previous session's close."""
     return bool(control["kill_switch"]) and int(control["set_at"]) > int(prev_close)
+
+
+def is_expiry_day(snapshot, session_start):
+    """True when the nearest option contract expires today: the 15-min snapshot's near_expiry_ts (the expiry date at
+    00:00 IST, from Dhan's own expiry list) is this session's midnight. Missing RAISES - whether the trend and the sweep
+    may run must never be a guess."""
+    expiry = (snapshot or {}).get("near_expiry_ts")
+    if expiry is None:
+        raise RuntimeError("the snapshot carries no near_expiry_ts - cannot tell whether today is an expiry day")
+    return int(expiry) == int(session_start)
 
 
 def balance(p):
@@ -153,7 +166,7 @@ def holders(positions, known):
     return held
 
 
-def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=None):
+def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=None, expiry_day=False):
     """The run block: {"version", "kill_switch", "assessment", "holding", "playbooks": {name: {"mode", "force", "why",
     "positions", "holding", "confidence", "max_lots"}}}. `confidence` (confidence.score(), 2026-12-01; VWAP and the
     side's `lots` since 2026-12-09) is handed to every playbook as it is; a playbook carries its side on an ENTRY made
@@ -163,7 +176,10 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
     ONE OPEN TRADE PER PLAYBOOK (2026-12-12, replacing 2026-12-03's "only the holder runs"): a tick playbook is in
     the block on every tick; an alert playbook on an alert only while it holds nothing, and on a tick only while it
     holds a position. `holding` is True for a playbook in holders() - it manages its own trade and opens no other -
-    and False for the rest, which may open one of their own."""
+    and False for the rest, which may open one of their own.
+
+    `expiry_day` (is_expiry_day(), 2026-12-26): the OFF_ON_EXPIRY_DAY playbooks are left out, except one that holds a
+    trade - it follows it and enters nothing."""
     if a["force"]:
         base = {"mode": FORCE_EXIT, "force": a["force"], "why": "; ".join(a["why"]) or a["force"]}
     elif a["why"]:
@@ -190,6 +206,12 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
         n = sum(p["playbook"] == fn and p["status"] != REFUSED for p in positions)
         if n >= limit and playbooks.get(fn, {}).get("mode") == ENTRY_EXIT:
             playbooks[fn].update(mode=EXIT_ONLY, why=f"max trades per day for this playbook {n}/{limit}")
+    if expiry_day:                                      # 2026-12-26: off today; a trade it already holds is still followed
+        for fn in OFF_ON_EXPIRY_DAY:
+            if fn not in held:
+                playbooks.pop(fn, None)
+            elif playbooks.get(fn, {}).get("mode") == ENTRY_EXIT:
+                playbooks[fn].update(mode=EXIT_ONLY, why="off on an expiry day")
     for fn in playbooks:
         playbooks[fn]["holding"] = fn in held           # 2026-12-12: per playbook - its own idea with no position is skipped
         playbooks[fn]["confidence"] = confidence

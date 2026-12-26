@@ -99,6 +99,8 @@ pattern-recorder hands over every 5-min tick as well as its alerts. A tick paylo
   playbook that follows a trade after entry must keep running after the day's regime or trend changes, so it
   applies its own entry cell.
 - **Alert routing leaves the `TICK_PLAYBOOKS` out.** A tick with an alert does not run them twice.
+- **On an expiry day only the 5 EMA short is invoked** (since 2026-12-26 18:10 IST): the
+  [risk manager](../risk-manager/README.md) leaves the trend and the sweep out of `run`. No code change here.
 - **Unset `TICK_PLAYBOOKS` restores the old routing** at once.
 
 ## Trend days route on `day_trend`, not on the registry (2026-11-09)

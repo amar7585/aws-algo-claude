@@ -48,7 +48,7 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`); **live now: `kLkaNbe5…` since 2026-12-12 19:39:18 IST** (rollback version 6 = `9gCgIbkB…`) |
+| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`); **live now: `j0QI9Mk6…` since 2026-12-26 18:10:28 IST** (rollback version 10 = `UkeBz+kS…`) |
 | Reads | `algo.risk_control` (row in force), `algo.position_master` (today, all playbooks), `algo.trading_holiday`, and since 2026-11-28 `algo.option_paper_position` (today) — read-only; one batched Dhan quote while an option is open (a data read) |
 | Writes | nothing. Kill-switch closes go through `order-manager` |
 | Invokes | `strategy-manager` (Event), `order-manager` (sync, kill-switch closes only) |
@@ -57,6 +57,10 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
 **+1 in the confidence score when price is moving away from VWAP — DEPLOYED 2026-12-26 17:34 IST** (Amar: "dont change
 rules just add +1 confidance score in existing trade thats it", then "Build and deploy"; section below). Code
 `UkeBz+kS…`, rollback version 9 = `Orn2TmstB…`. First live session: Mon 2026-12-28.
+
+**Trend and sweep OFF on expiry days — DEPLOYED 2026-12-26 18:10 IST** (Amar: "we will disable sweep and trend playbook on
+expiry keep 5ema for now", then "Yes, deploy it"; section below). Code `j0QI9Mk6…`, rollback version 10 = `UkeBz+kS…`.
+First live session: Mon 2026-12-28 (a normal day); first expiry day: Tue 2026-12-29.
 
 ## The rules ([rules.py](rules.py), pure)
 
@@ -81,6 +85,8 @@ rules just add +1 confidance score in existing trade thats it", then "Build and 
     position carries that exit reason). From the 15:10 candle the time exit wins.
   - **Lots by the daily-loss room** (2026-12-02, section below): `max_lots` = (limit + the day's option result) //
     `loss_per_lot_rupees`; 0 = `exit_only` (`why: daily loss room ₹270 < one lot ₹2,392`).
+- **Expiry day** (2026-12-26, `config.OFF_ON_EXPIRY_DAY`: the trend and the sweep): on the day the nearest option contract
+  expires they get no run, so they are not invoked. One that holds a trade still follows it, `exit_only` (section below).
 - **Run block:** tick playbooks (the sweep, and the 5 EMA short since 2026-12-20) get a mode on every tick; alert playbooks (trend) on their alert, and on a
   tick only while they hold a position **entered on or before the tick's newest candle**, never `entry_exit`.
   Since 2026-12-01 every playbook's block also carries `confidence` (below); that key is optional. **Run v2
@@ -140,6 +146,50 @@ code):
 - Runner section H (`holder_check.py`; `test_holder_check.py` all ok) judges a code set carrying this rule per
   playbook: H1 no playbook entered while its own trade was open, H2 no holder got a second entry and the sweep kept
   running, H3 as before; trend and sweep open together is listed as info.
+
+## Trend and sweep off on expiry days — DEPLOYED 2026-12-26 18:10 IST
+
+**Amar 2026-12-26:** "we will do one thing we will disable sweep and trend playbook on expiry keep 5ema for now and we will
+introduce new playbook for expiry trades only", then "Yes, deploy it" (journal topic `expiry-day-behaviour`). The new expiry
+playbook is a separate piece: its rules are not decided and nothing is built.
+
+- **The rule:** on an expiry day the playbooks in `config.OFF_ON_EXPIRY_DAY` are left out of the run block, so strategy-manager
+  does not invoke them: no trade, no REJECTED message, no REFUSED row. The 5 EMA short runs as on any other day.
+- **Expiry day** ([rules.py](rules.py) `is_expiry_day`) = the 15-min snapshot's `near_expiry_ts` (from Dhan's expiry list) is
+  the session's midnight. Never the weekday: Monday expiries (a Tuesday holiday) and monthly expiries count. It is in the
+  payload already, so there is no new read. **Missing = raise:** no playbook runs on that tick. The kill switch is checked
+  before it and works without it.
+- **A trade already open** (possible only if this is deployed during a session) is followed to its exit, with no new entry or
+  re-entry. The 15:15 time exit and the DAILY LOSS EXIT reach it as before.
+- **The log line** says `, EXPIRY DAY: strategy-trend-pullback, strategy-range-liquidity-sweep off`.
+- **The sweep's register** (`algo.playbook_alerts`) gets no rows on an expiry day, because the sweep itself writes it. Only the
+  sweep reads it.
+- **Not changed:** every limit, 15:00 and 15:15, the kill switch, the score and lots, the run block's version, every other
+  function, data capture, alerts and briefs. No setting, migration or control row.
+
+**Measured, losses first** (whole-chain replay of the real functions, option rupees after charges, all playbooks, today's
+rules). 37 sessions 11-02..12-24, 8 of them expiry days; 12-22 and 12-23 are the live record, with 12-22's third lot worked
+out from its real fills.
+
+| | worst day | max drawdown | losing days | total |
+|---|---|---|---|---|
+| before | −11,463 | −25,631 | 16 | +77,829 |
+| this change | −9,828 | −17,461 | 16 | +70,239 |
+
+- **It cuts losses and costs some profit** (−7,590). It gives up 11-23 (+12,496), 12-22 (+10,250) and 11-17 (+10,140); it
+  avoids 12-01 (−10,781) and 12-15 (−9,593).
+- **The sweep part changes nothing in the record:** it took no trade on any of the 12 expiry days since 2026-10-01.
+- **Not proof that the trend fails on expiry:** its gap to the other days would come by luck about 18% of the time.
+- October (reference only, 20 sessions): drawdown −12,194 → −10,040, total +51,629 → +54,265.
+
+**Checked:** 27 cases on the real handler, with the real strategy-manager behind it, and 20,000 random books: a normal day
+equals the code before it exactly. The deployed zip through the whole chain on 56 sessions: 11 expiry days hold only the
+5 EMA's trades, the same ones as before; normal days are identical. The live package downloaded back and byte-identical.
+Scripts are in the notes folder `expiry-day-behaviour/`.
+
+**Deploy facts:** code `j0QI9Mk67JhDhbbuYWE5D+bWjoZ3tpK0agJBmV66W5I=` (8 modules; `config.py`, `rules.py`, `handler.py`
+changed), LastModified 2026-12-26 18:10:28 IST. **Rollback: version 10** = `UkeBz+kSzedx2wI8qbVUvqMejb3awOiSrBpne+3Z96c=`,
+this function alone. No smoke: a real invoke would run the chain.
 
 ## +1 when price is moving away from VWAP — DEPLOYED 2026-12-26 17:34 IST
 

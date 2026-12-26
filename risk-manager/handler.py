@@ -27,6 +27,9 @@ ONE OPEN TRADE PER PLAYBOOK (Amar 2026-12-12, "we are going to implement that"; 
 playbook holding a trade runs"): a playbook holding a position (or a sweep watching for its re-entry) manages it and
 opens no other; the other playbook still runs and may open its own - rules.build_run / rules.holders.
 
+OFF ON AN EXPIRY DAY (Amar 2026-12-26, "Yes, deploy it"): on the day the nearest option contract expires the trend and the
+sweep get no run (config.OFF_ON_EXPIRY_DAY, rules.is_expiry_day); the 5 EMA short runs as on any other day.
+
 THE DAILY-LOSS LIMIT IN OPTION RUPEES (Amar 2026-11-28, build plan approved): it reads the session's paper
 option rows (algo.option_paper_position, written by order-manager) and, while any option is open, makes ONE
 batched Dhan quote (a data read - no order, no static IP) to mark them live; a quote failure raises, so that
@@ -52,8 +55,8 @@ import confidence
 import db
 import ordermgr
 import rules
-from config import (ALERT_PLAYBOOKS, ALERT_SOURCE, INVOCATION_TYPE, MAX_PAYLOAD_BYTES, STRATEGY_MANAGER_FUNCTION,
-                    TICK_PLAYBOOKS, TICK_SOURCE)
+from config import (ALERT_PLAYBOOKS, ALERT_SOURCE, INVOCATION_TYPE, MAX_PAYLOAD_BYTES, OFF_ON_EXPIRY_DAY,
+                    STRATEGY_MANAGER_FUNCTION, TICK_PLAYBOOKS, TICK_SOURCE)
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -122,6 +125,7 @@ def decide(event, now, conn, send=None, dhan_factory=make_dhan):
         closes = rules.kill_switch_closes(positions, bars)
         return {"kill_switch": True, "control_set_at": control["set_at"], "positions": len(positions),
                 "closing": len(closes)}, None, closes
+    expiry_day = rules.is_expiry_day(event.get("snapshot"), session_start)
     # The daily-loss limit in option rupees: the session's paper option rows + live marks of the open ones.
     options = db.read_options(conn, [p["position_id"] for p in positions if p["status"] != rules.REFUSED])
     marks = option_marks(options, dhan_factory)
@@ -129,10 +133,10 @@ def decide(event, now, conn, send=None, dhan_factory=make_dhan):
     # The trend confidence score (2026-12-01; VWAP and lots by score 2026-12-09): per side, at the newest candle.
     # It changes no mode; the trend playbook sizes its entry with the side's `lots`.
     conf = confidence.score(bars, event.get("daily"), event.get("snapshot"))
-    run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS, conf)
+    run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS, conf, expiry_day)
     payload = dict(event, run=run)
     summary = {"kill_switch": False, "control_set_at": control["set_at"], "assessment": a, "confidence": conf,
-               "holding": run["holding"],
+               "holding": run["holding"], "expiry_day": expiry_day,
                "modes": {k: v["mode"] + (f" ({v['force']})" if v.get("force") else "") for k, v in run["playbooks"].items()}}
     return summary, payload, []
 
@@ -165,9 +169,10 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
         lots_txt = f", room {a['room']:+,.0f} rupees max {a['max_lots']} lots" if a.get("max_lots") is not None else ""
         held = summary["holding"]
         held_txt = f", holding {', '.join(held)} - one open trade per playbook" if held else ""
-        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s%s%s%s -> %s", stamp,
+        exp_txt = f", EXPIRY DAY: {', '.join(OFF_ON_EXPIRY_DAY)} off" if summary["expiry_day"] else ""
+        logger.info("%s %s: %s | open %d, trades %d, pnl %+.1f point-lots, option %+.0f rupees%s%s%s%s%s%s -> %s", stamp,
                     event.get("source"), summary["modes"], a["open"], a["trades"], a["pnl_point_lots"], a["option_rupees"],
                     lots_txt, f", force {a['force']}" if a["force"] else "",
-                    f", why: {'; '.join(a['why'])}" if a["why"] else "", held_txt, conf_txt, STRATEGY_MANAGER_FUNCTION)
+                    f", why: {'; '.join(a['why'])}" if a["why"] else "", held_txt, exp_txt, conf_txt, STRATEGY_MANAGER_FUNCTION)
     summary["elapsed_seconds"] = round(time.monotonic() - started, 2)
     return summary

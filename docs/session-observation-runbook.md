@@ -156,6 +156,8 @@ deferral): **annotate the nearest level + distance** in the note, don't hard-dro
     `entry_price`, or the trend playbook candidate's trigger candle and its index close. The
     one-day validation report (sections D–F) lists both.
   - NULL when the machine recorded / entered nothing — say so in `notes`; the miss is the finding.
+    On an **expiry day since 2026-12-26** the sweep and trend playbooks do not run (risk-manager), so the sweep
+    register is empty by design: note "playbook off, expiry day", not a miss.
   - Amar's own chart marks (his box: entry, stop, target, and every label) go in the `marked_*`
     columns - see "Amar's chart marks" below - not in these three.
   - Rows 12–16 (2026-11-16 → 11-19) hold Amar's own marks, from before this change; row 17

@@ -47,6 +47,11 @@ SESSION_CLOSE = datetime.time(15, 30)
 # A playbook not named here has no limit of its own.
 MAX_TRADES_PER_PLAYBOOK = {"strategy-five-ema-short": 3}
 
+# OFF ON AN EXPIRY DAY (Amar 2026-12-26: "we will disable sweep and trend playbook on expiry keep 5ema for now" -> "Yes,
+# deploy it"). On the day the nearest NIFTY option contract expires (weekly or monthly) these playbooks get no run: they are
+# not invoked, so they take no trade and send no message. One already holding a trade still follows it to its exit.
+OFF_ON_EXPIRY_DAY = ("strategy-trend-pullback", "strategy-range-liquidity-sweep")
+
 INVOCATION_TYPE = os.environ.get("INVOCATION_TYPE", "Event")
 MAX_PAYLOAD_BYTES = 256 * 1024
 
