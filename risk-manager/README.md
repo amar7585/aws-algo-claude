@@ -179,7 +179,7 @@ out from its real fills.
 - **It cuts losses and costs some profit** (−7,590). It gives up 11-23 (+12,496), 12-22 (+10,250) and 11-17 (+10,140); it
   avoids 12-01 (−10,781) and 12-15 (−9,593).
 - **The sweep part changes nothing in the record:** it took no trade on any of the 12 expiry days since 2026-10-01.
-- **Not proof that the trend fails on expiry:** its gap to the other days would come by luck about 18% of the time.
+- **Not proof that the trend fails on expiry:** its gap to the other days, October to December, would come by luck about 25% of the time.
 - October (reference only, 20 sessions): drawdown −12,194 → −10,040, total +51,629 → +54,265.
 
 **Checked:** 27 cases on the real handler, with the real strategy-manager behind it, and 20,000 random books: a normal day
