@@ -15,6 +15,11 @@ low agains the odd trade is 1 lot netral will have 2 full confidance will have 3
 the score, and each side carries the LOTS its score gives. The trend playbook sizes its entry with them (still cut
 by the daily-loss room); the sweep keeps its 3 lots. Nothing else changes - no mode, no limit.
 
+2026-12-26 (Amar: "its not a trading indicator it is just a extra confirmation to increase the confidance score", "dont
+change rules just add +1 confidance score in existing trade thats it"): price MOVING AWAY from VWAP on the side adds +1.
+The lots rule is unchanged, so only a trade that already scored +2 gets a different size (2 -> 3 lots). The two numbers
+that define "moving away" below are the measured definition, not Amar's own (journal topic vwap-behaviour).
+
 Per side (long / short), at the newest closed candle of the run:
   structure  the agreed 28 Nov clear-swing walk on today's index 5-min candles (a swing counts only once price
              breaks the extreme it came from, and its pullback is at least the session's average candle range so
@@ -28,18 +33,23 @@ Per side (long / short), at the newest closed candle of the run:
              future's session VWAP (pattern-recorder puts `vwap`, `fut_close`, `fut_vwap` on every candle). +1 when
              both are on the side (above for a long, below for a short), -1 when both are against, 0 when they
              split (or one is missing / exactly on its VWAP).
-  score      structure + levels + vwap (-3 .. +3).
-  lots       Option 2: +3 -> 3 lots (full confidence); 0 .. +2 -> 2 (neutral); -3 .. -1 -> 1 (against).
+  away       price moving away from the INDEX's session VWAP, the side's way: the close is more than AWAY_CANDLES
+             average candles (the session's mean high-low so far) beyond it, and further the side's way than the close
+             AWAY_LOOKBACK candles earlier. +1 when so, else 0 - it never takes a point away.
+  score      structure + levels + vwap + away (-3 .. +4).
+  lots       Option 2: +3 or more -> 3 lots (full confidence); 0 .. +2 -> 2 (neutral); -3 .. -1 -> 1 (against).
 
 Before the opening range is complete (three candles 09:15-09:25) there is no score (None). Candles without the VWAP
 fields RAISE: they mean a pattern-recorder older than this code, and a score without its VWAP part would size wrong.
 """
 
 SWING_K = 1.0
-FULL_LOTS = 3          # score +3 (Amar 2026-12-09, "Option 2")
+FULL_LOTS = 3          # score +3 or more (Amar 2026-12-09, "Option 2")
 NEUTRAL_LOTS = 2       # score 0 .. +2
 AGAINST_LOTS = 1       # score -3 .. -1
 VWAP_FIELDS = ("vwap", "fut_close", "fut_vwap")
+AWAY_CANDLES = 1.0     # moving away (2026-12-26): the close is more than this many average candles beyond the VWAP ...
+AWAY_LOOKBACK = 3      # ... and further the side's way than this many candles earlier
 SESSION_OPEN_MINUTE = 9 * 60 + 15
 ORB_END_MINUTE = 9 * 60 + 30
 
@@ -90,7 +100,7 @@ def _num(x):
 
 
 def lots_for(score_value):
-    """Option 2 (Amar 2026-12-09): +3 -> 3 lots, 0 .. +2 -> 2, below 0 -> 1."""
+    """Option 2 (Amar 2026-12-09): +3 or more -> 3 lots, 0 .. +2 -> 2, below 0 -> 1."""
     if score_value >= 3:
         return FULL_LOTS
     return NEUTRAL_LOTS if score_value >= 0 else AGAINST_LOTS
@@ -101,6 +111,17 @@ def _vwap_side(close, vwap, up):
     if close is None or vwap is None or close == vwap:
         return 0
     return 1 if (close > vwap) == up else -1
+
+
+def moving_away(bars, vwap, up):
+    """1 when price is moving away from the index's session VWAP on this side, else 0. "Average candle" = the mean
+    high-low of the session's closed candles so far, as in walk()."""
+    if vwap is None:
+        return 0
+    avg = sum(b["high"] - b["low"] for b in bars) / len(bars)
+    close, before = bars[-1]["close"], bars[-1 - min(AWAY_LOOKBACK, len(bars) - 1)]["close"]
+    gap, move = (close - vwap, close - before) if up else (vwap - close, before - close)
+    return 1 if gap > AWAY_CANDLES * avg and move > 0 else 0
 
 
 def score(bars, daily, snapshot):
@@ -132,9 +153,10 @@ def score(bars, daily, snapshot):
         s_st = 1 if state == ("up" if up else "down") else (-1 if state == ("down" if up else "up") else 0)
         vi, vf = _vwap_side(close, idx_vwap, up), _vwap_side(fut_close, fut_vwap, up)
         s_vw = 1 if (vi == 1 and vf == 1) else (-1 if (vi == -1 and vf == -1) else 0)
-        total = s_st + s_lv + s_vw
+        s_aw = moving_away(bars, idx_vwap, up)
+        total = s_st + s_lv + s_vw + s_aw
         out[side] = {"score": total, "structure": state, "s_structure": s_st, "levels": f"{n}/{len(lv)}",
-                     "s_levels": s_lv, "vwap": f"{(vi == 1) + (vf == 1)}/2", "s_vwap": s_vw,
+                     "s_levels": s_lv, "vwap": f"{(vi == 1) + (vf == 1)}/2", "s_vwap": s_vw, "s_away": s_aw,
                      "index_close": close, "index_vwap": idx_vwap, "fut_close": fut_close, "fut_vwap": fut_vwap,
                      "lots": lots_for(total)}
     return out

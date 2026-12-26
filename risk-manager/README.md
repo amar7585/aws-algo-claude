@@ -54,6 +54,10 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
 | Invokes | `strategy-manager` (Event), `order-manager` (sync, kill-switch closes only) |
 | Secrets | `/algo/neon/connection`, `/algo/dhan/token` (since 2026-11-28) |
 
+**+1 in the confidence score when price is moving away from VWAP — DEPLOYED 2026-12-26 17:34 IST** (Amar: "dont change
+rules just add +1 confidance score in existing trade thats it", then "Build and deploy"; section below). Code
+`UkeBz+kS…`, rollback version 9 = `Orn2TmstB…`. First live session: Mon 2026-12-28.
+
 ## The rules ([rules.py](rules.py), pure)
 
 - **Kill switch** (DB row, append-only): on for the session it is set in, else the next (set after the previous
@@ -137,6 +141,45 @@ code):
   playbook: H1 no playbook entered while its own trade was open, H2 no holder got a second entry and the sweep kept
   running, H3 as before; trend and sweep open together is listed as info.
 
+## +1 when price is moving away from VWAP — DEPLOYED 2026-12-26 17:34 IST
+
+**Amar 2026-12-26:** VWAP is "not a trading indicator it is just a extra confirmation to increase the confidance score";
+"dont change rules just add +1 confidance score in existing trade thats it". His observation: option buying does not pay
+near or towards VWAP, and has a better chance when price is moving away from it (journal topic `vwap-behaviour`).
+
+- **The score** ([confidence.py](confidence.py), `moving_away`) = structure + levels + VWAP + away, −3..+4. Away is +1 or
+  0; it never takes a point off.
+- **Moving away** = the newest index close is more than 1 average candle (the session's mean high − low so far) beyond the
+  index's session VWAP on the side, **and** further the side's way than the close 3 candles earlier. The "1 average candle"
+  and "3 candles" are the measured definition, not numbers Amar chose (`AWAY_CANDLES`, `AWAY_LOOKBACK`).
+- **Lots rule unchanged:** +3 or more → 3 lots, 0..+2 → 2, below 0 → 1, then the daily-loss room. In the replay only
+  trades that scored +2 before got a different size (2 → 3 lots).
+- **Not changed:** entries, the VWAP entry check, SL, T1, exits, limits, the sweep's 3 lots, the 5 EMA's 1 lot, and the log
+  line's format.
+
+**Measured, losses first** (whole-chain replay of the real functions, option rupees after charges, all playbooks;
+`pattern-recorder/replay/out/vwap-plus1-2026-12-26/`, git-ignored). 37 sessions 11-02..12-24: 35 replayed; 12-22 and
+12-23 are the live record, with 12-22's third lot worked out from its real fills.
+
+| | worst day | max drawdown | losing days | total |
+|---|---|---|---|---|
+| before | −11,463 | −25,207 | 16 | +64,954 |
+| this change | −11,463 | −25,631 | 16 | +77,829 |
+
+- 17 trend trades went from 2 lots to 3: 10 made more, 7 lost more. No trade was added or removed.
+- **It is a small profit gain, not protection.** The worst of the 17 goes from −5,916 to −8,851.
+- **A few trades carry it:** without the best 3 the change is −1,286. From 11-30 all of the gain is one trade (12-22 11:25).
+- 12-01 (the losing day) is identical: none of its trend trades was moving away.
+- Amar deployed it on paper with these numbers in front of him; look again before real money.
+
+**Checked:** only `confidence.py` differs from the package before it; the score against an independent recompute on 5,106
+candle-sides, 0 wrong; the deployed zip run through the whole chain on 36 sessions, identical to the measured run, no errors;
+the live package downloaded back and byte-identical.
+
+**Deploy facts:** code `UkeBz+kSzedx2wI8qbVUvqMejb3awOiSrBpne+3Z96c=` (8 modules), LastModified 2026-12-26 17:34:06 IST.
+**Rollback: version 9** = `Orn2TmstBfxcRxA+j3NM4x0UhLcojFP7tEUEw3PKKgY=`, this function alone. No other function, setting,
+migration or control row. No smoke: a real invoke would run the chain.
+
 ## VWAP in the score, and the trend's lots by the score — DEPLOYED 2026-12-09 17:51 IST
 
 **Deployed 2026-12-09 17:51:18 IST** (Amar "Yes, deploy", after the close), after pattern-recorder (17:51:12) and before the trend (17:51:26) and order-manager (17:51:32). Code `9gCgIbkB+rYw2eXIZeLMwpJyrnz6B9Pr2stEz0NVVxY=`. **Rollback: version 5** = `rCP+lkWq…` (all four together, in reverse order: order-manager v4, trend v8, this v5, pattern-recorder v4). No env change, no migration, no control row. First live run Thu 2026-12-10.
@@ -149,7 +192,8 @@ the odd trade is 1 lot netral will have 2 full confidance will have 3 lots" ("Op
   - −1 when it is against on both;
   - 0 otherwise.
 
-  Score = structure + levels + VWAP, −3..+3. pattern-recorder computes the VWAPs.
+  Score = structure + levels + VWAP, −3..+3 (since 2026-12-26 also + away, −3..+4: section above). pattern-recorder
+  computes the VWAPs.
 - **Lots by score, per side** (`lots_for`): +3 → 3 lots, 0..+2 → 2, below 0 → 1.
   - The trend playbook opens that many, still cut by `max_lots` (the daily-loss room).
   - The sweep keeps 3.
