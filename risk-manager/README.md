@@ -48,7 +48,7 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`); **live now: `j0QI9Mk6…` since 2026-12-26 18:10:28 IST** (rollback version 10 = `UkeBz+kS…`) |
+| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`); **live now: `lgP0wUp4…` since 2026-12-29 21:31:21 IST** (rollback version 11 = `j0QI9Mk6…`) |
 | Reads | `algo.risk_control` (row in force), `algo.position_master` (today, all playbooks), `algo.trading_holiday`, and since 2026-11-28 `algo.option_paper_position` (today) — read-only; one batched Dhan quote while an option is open (a data read) |
 | Writes | nothing. Kill-switch closes go through `order-manager` |
 | Invokes | `strategy-manager` (Event), `order-manager` (sync, kill-switch closes only) |
@@ -61,6 +61,9 @@ rules just add +1 confidance score in existing trade thats it", then "Build and 
 **Trend and sweep OFF on expiry days — DEPLOYED 2026-12-26 18:10 IST** (Amar: "we will disable sweep and trend playbook on
 expiry keep 5ema for now", then "Yes, deploy it"; section below). Code `j0QI9Mk6…`, rollback version 10 = `UkeBz+kS…`.
 First live session: Mon 2026-12-28 (a normal day); first expiry day: Tue 2026-12-29.
+
+**It answers the expiry playbook's questions — DEPLOYED 2026-12-29 21:31 IST** (Amar: "deploy now"; section below). Code
+`lgP0wUp4…`, rollback version 11 = `j0QI9Mk6…`. First use: the next expiry day, Tue 2027-01-05.
 
 ## The rules ([rules.py](rules.py), pure)
 
@@ -147,11 +150,29 @@ code):
   playbook: H1 no playbook entered while its own trade was open, H2 no holder got a second entry and the sweep kept
   running, H3 as before; trend and sweep open together is listed as info.
 
+## The expiry playbook's questions — DEPLOYED 2026-12-29 21:31 IST
+
+[strategy-gamma-blast](../strategy-gamma-blast/README.md) runs every minute on its own timer, so it is not in the `run` block. It asks this function instead, synchronously:
+
+```json
+{"source": "minute-playbook", "ask_version": 1, "ask": "entry", "playbook": "strategy-gamma-blast", "instrument": {"...": "NIFTY"},
+ "session_start": "<IST midnight>", "minute_ts": "<the full minute>", "index_price": 25250.0}
+```
+
+- `ask` = `entry` (may I buy?) or `holding` (must I get out?). The answer: `allow`, `force` (null, `TIME EXIT`, `DAILY LOSS EXIT`
+  or `KILL SWITCH EXIT`) and `why`.
+- **The same limits as for everyone, counted together:** kill switch, ₹20,000 daily loss, 4 open, 8 trades a day, no buy from
+  15:00, out at 15:15. So a paper loss of this playbook also counts against the 5 EMA.
+- A question more than 90 s off the clock, from an unknown playbook or for another day is refused with an error.
+- It reads and answers only: nothing is stored and strategy-manager is not called.
+- `config.MINUTE_PLAYBOOKS` also makes its open trade known to the 5-minute run, which would otherwise stop with an error.
+- Checked: 40,000 random days decide exactly as before when this playbook holds nothing; 36 past days replayed are identical.
+
 ## Trend and sweep off on expiry days — DEPLOYED 2026-12-26 18:10 IST
 
 **Amar 2026-12-26:** "we will do one thing we will disable sweep and trend playbook on expiry keep 5ema for now and we will
 introduce new playbook for expiry trades only", then "Yes, deploy it" (journal topic `expiry-day-behaviour`). The new expiry
-playbook is a separate piece: its rules are not decided and nothing is built.
+playbook is a separate piece: [strategy-gamma-blast](../strategy-gamma-blast/README.md), live since 2026-12-29.
 
 - **The rule:** on an expiry day the playbooks in `config.OFF_ON_EXPIRY_DAY` are left out of the run block, so strategy-manager
   does not invoke them: no trade, no REJECTED message, no REFUSED row. The 5 EMA short runs as on any other day.

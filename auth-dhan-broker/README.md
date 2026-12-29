@@ -13,16 +13,19 @@ refresh failure should raise its own alarm rather than fail a session.
 
 1. Skips a weekend. Only reachable by hand — the cron is `MON-FRI`.
 2. Asks `algo.trading_holiday` whether today is a closure.
-3. **On a holiday** — disables all eight session schedules
+3. **On a holiday** — disables all eleven session schedules
    (`daily-market-sentiment-daily`, `intraday-data-loader-session`,
    `intraday-data-loader-close`, `intraday-data-loader-open`,
    `intraday-fno-poller-session`, `intraday-fno-poller-close`,
-   `intraday-fno-poller-open`, `daily-market-sentiment-evening`), sends a
+   `intraday-fno-poller-open`, `daily-market-sentiment-evening`, and since
+   2026-12-29 the three `strategy-gamma-blast-*`), sends a
    Telegram notice, and stops. No token is minted.
 4. **Otherwise** — generates a TOTP code from the stored authenticator seed,
    calls `POST /app/generateAccessToken` with client id + PIN + that code,
    reads the expiry out of the returned JWT's `exp` claim, writes token and
-   expiry to `/algo/dhan/token`, and **then** enables those eight schedules.
+   expiry to `/algo/dhan/token`, and **then** enables those eleven schedules.
+5. **Last** — starts the order server and waits until EC2 says it is running
+   ([below](#the-order-server-2026-12-28)).
 
 Any failure raises. There is no fallback, because there is nothing to fall back
 to — see below.
@@ -47,20 +50,22 @@ the system trading, which costs a few no-op invocations, instead of making it go
 quiet, which nothing here can detect. See
 [trading-calendar](../trading-calendar/README.md).
 
-### The eight schedules, and the one that is never touched
+### The eleven schedules, and the one that is never touched
 
 `MANAGED_SCHEDULE_NAMES` must never list **this function's own schedule**. It is
 the heartbeat that makes the decision, so a run that switched it off could never
 switch it back on, and the system would stay dark until someone noticed by hand.
 
-It lists eight: `daily-market-sentiment-daily`, **all three** of the loader's
+It lists eleven: `daily-market-sentiment-daily`, **all three** of the loader's
 rules (`intraday-data-loader-session`, `intraday-data-loader-close`,
 `intraday-data-loader-open`), **all three** of
 [`intraday-fno-poller`](../intraday-fno-poller/README.md)'s
 (`intraday-fno-poller-session`, `intraday-fno-poller-close`,
 `intraday-fno-poller-open`, added 2026-10-16), and
 [`daily-market-sentiment`](../daily-market-sentiment/README.md)'s evening brief,
-`daily-market-sentiment-evening` (15:45, added 2026-11-23, last). Any one left out
+`daily-market-sentiment-evening` (15:45, added 2026-11-23), and all three of
+[`strategy-gamma-blast`](../strategy-gamma-blast/README.md)'s
+(`strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close`, added 2026-12-29, last). Any one left out
 keeps firing on a holiday.
 
 **The evening brief's schedule was the same gap again.** It was created on
@@ -140,7 +145,8 @@ That is the notice as actually sent on 2026-09-14, the first holiday this gate
 saw — one line per managed schedule. Three then; since 2026-10-02 there were
 four, with `intraday-data-loader-open` last; since 2026-10-16 seven, with the
 three `intraday-fno-poller-*` rules last; since 2026-11-23 eight, with
-`daily-market-sentiment-evening` last.
+`daily-market-sentiment-evening` last; since 2026-12-29 eleven, with the three
+`strategy-gamma-blast-*` last.
 
 Most rows have no name, and the notice says `unnamed holiday` rather than
 guessing — see [trading-calendar](../trading-calendar/README.md).
@@ -199,6 +205,33 @@ cannot fire in practice: the morning refresh (07:30–08:30, its last retry by
 ~08:41) precedes that function's 09:35 run by at least 54 minutes and the token
 lives 24 hours. All a returned token achieved
 was putting a live credential on the console Test screen.
+
+## The order server (2026-12-28)
+
+Amar, 2026-12-28: "start vm when token update so if it fails you can notify via message and there can be
+room to check what went wrong and shutdown with the evening brief message ... so we can avoid start on
+holidays also."
+
+Dhan takes live orders from one registered address only, and a Lambda's address changes. A small EC2
+server (`t4g.nano`, ap-south-1b) holds the fixed address. `server.py` starts it here, after the token is
+stored and the schedules are on; [daily-market-sentiment](../daily-market-sentiment/README.md)'s evening
+run stops it. **No order goes through it yet**: order-manager does not use it.
+
+- **A holiday or a weekend starts nothing**: the run ends before a token is minted. A failed token starts nothing either.
+- **AWS can refuse a start** (`InsufficientInstanceCapacity`: no free machine of this size in the zone; refused for
+  about three minutes on 2026-12-28). That is retried every 20 s for up to 5 minutes, less if "Invalid TOTP"
+  retries used up the run. A missing permission or a missing server fails at once.
+- **A server that does not start raises** `OrderServerError: Token OK, order server NOT started: <reason>`, with the
+  command to start it by hand. error-notifier sends it as one alert. The token and the schedules are already in place,
+  and nothing re-runs the function (async retries 0).
+- "Running" is EC2's word for the machine. It does not prove that a request gets through the server.
+- The server is found by its tag `purpose = dhan-order-gateway`, not its id, so a rebuilt server needs no change here.
+
+**Deployed 2026-12-28 21:18:16 IST**, CodeSha256 `Ybyzvqif…` (`handler`, `config` changed, `server` new; environment,
+layers and timeout unchanged). **Rollback: version 2** = `RJzHWxGN…`.
+Tested: 18 offline cases; the real start with this role in a throwaway Lambda (10.6 s, the fixed address, Dhan reached
+through it); the whole new handler in a throwaway Lambda with the Dhan login, the token write and the schedule switch
+replaced. **Not yet run: the live schedule** - the first is Tue 2026-12-29 07:45.
 
 ## Why there is no renew path
 
@@ -370,7 +403,7 @@ claim cannot be read, the function raises rather than storing a guessed expiry.
 | `HTTP_TIMEOUT_SECONDS` | no | `30` |
 | `TOTP_RETRIES` | no | `2` — retries after an `Invalid TOTP`; more do not fit Lambda's 15-minute cap at the default delay |
 | `TOTP_RETRY_DELAY_SECONDS` | no | `300` |
-| `MANAGED_SCHEDULE_NAMES` | no | `daily-market-sentiment-daily,intraday-data-loader-session,intraday-data-loader-close,intraday-data-loader-open,intraday-fno-poller-session,intraday-fno-poller-close,intraday-fno-poller-open` (the code default, seven) — **the deployed value sets eight** since 2026-11-23: these seven, then `daily-market-sentiment-evening`; each also needs its ARN in the IAM policy, and a new target role needs `iam:PassRole` |
+| `MANAGED_SCHEDULE_NAMES` | no | `daily-market-sentiment-daily,intraday-data-loader-session,intraday-data-loader-close,intraday-data-loader-open,intraday-fno-poller-session,intraday-fno-poller-close,intraday-fno-poller-open` (the code default, seven) — **the deployed value sets eleven** since 2026-12-29: these seven, `daily-market-sentiment-evening` (2026-11-23), then `strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close`; each also needs its ARN in the IAM policy, and a new target role needs `iam:PassRole` |
 | `SCHEDULE_GROUP_NAME` | no | `default` |
 | `NEXT_SESSION_HORIZON_DAYS` | no | `10` |
 
@@ -396,6 +429,8 @@ before this function can work at all.
 | `scheduler:GetSchedule` | each managed schedule ARN |
 | `scheduler:UpdateSchedule` | each managed schedule ARN |
 | `iam:PassRole` | each managed schedule's **own** execution role |
+| `ec2:StartInstances` | instances tagged `purpose = dhan-order-gateway` only (policy `order-server-start`) |
+| `ec2:DescribeInstances` | `*` (EC2 allows no narrower scope) |
 | `logs:*` | standard Lambda logging |
 
 Three of these are easy to get wrong.
@@ -408,7 +443,7 @@ least loud.
 this function on the grounds that it only writes. Reading the holiday calendar
 means reading the Neon connection string, so both return.
 
-**Scope to the managed schedule ARNs — all eight, one per name in
+**Scope to the managed schedule ARNs — all eleven, one per name in
 `MANAGED_SCHEDULE_NAMES` — and widen this function's own policy** — never
 attach a role built for another function. Both console-generated roles in this
 project are scoped to a single resource and fail *silently* when borrowed: a

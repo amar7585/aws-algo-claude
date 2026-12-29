@@ -56,7 +56,8 @@ from pd_levels import pre_auction_levels
 
 LAST_CANDLE = "15:25"       # its close is the 15:30 price, the last of continuous trading (NSE, since 2026-12-07)
 CANDLE_TO_1515 = "15:10"    # its close is the 15:15 price
-SHORT = {"strategy-range-liquidity-sweep": "sweep", "strategy-trend-pullback": "trend", "strategy-five-ema-short": "5 EMA"}
+SHORT = {"strategy-range-liquidity-sweep": "sweep", "strategy-trend-pullback": "trend", "strategy-five-ema-short": "5 EMA",
+         "strategy-gamma-blast": "expiry"}
 
 
 def _day(x):

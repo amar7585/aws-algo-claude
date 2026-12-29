@@ -29,6 +29,14 @@ _list = lambda v: [x.strip() for x in os.environ.get(v, "").split(",") if x.stri
 TICK_PLAYBOOKS = _list("TICK_PLAYBOOKS") or ["strategy-range-liquidity-sweep"]
 ALERT_PLAYBOOKS = _list("ALERT_PLAYBOOKS") or ["strategy-trend-pullback"]
 
+# MINUTE playbooks run on their own clock (the expiry-day gamma blast, Amar 2026-12-29: "we need to monitor every min").
+# They are never in the 5-minute run block; they ASK this function directly, synchronously, before every buy and every
+# minute while they hold (rules.answer). Named here too, so a 5-minute run knows who holds such a trade.
+MINUTE_PLAYBOOKS = _list("MINUTE_PLAYBOOKS") or ["strategy-gamma-blast"]
+MINUTE_SOURCE = "minute-playbook"
+ASK_VERSION = 1
+MAX_ASK_AGE_SECONDS = 90        # a question about an older minute is refused - its prices are gone
+
 TICK_SOURCE = "pattern-recorder-tick"
 ALERT_SOURCE = "pattern-recorder"
 

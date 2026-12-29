@@ -12,6 +12,7 @@ session functions never have to authenticate themselves.
                                           ├──▶ "Invalid TOTP" ──▶ wait 5 min, fresh code, retry (×2)
                                           ├──▶ any other refusal, or the last retry ──▶ raise
                                           └──▶ ENABLE daily + intraday schedules
+                                                 └──▶ START the order server (last)
 
 Trigger: EventBridge Scheduler, one schedule per weekday, Asia/Kolkata —
 Mon 07:30, Tue 07:45, Wed 08:00, Thu 08:15, Fri 08:30. A token lives exactly
@@ -49,6 +50,7 @@ Module layout:
     db.py         the trading-holiday reads
     notify.py     the holiday notice
     schedules.py  switching the session schedules on and off
+    server.py     starting the order server, after everything else (2026-12-28)
     handler.py    the order those happen in, which is the load-bearing part
 
 Packaging notes:
@@ -84,6 +86,7 @@ from dhan import InvalidTOTPError, generate_token, token_expiry_epoch
 from notify import format_holiday_notice, send_telegram
 from params import write_stored_token
 from schedules import set_managed_schedules
+from server import start_order_server
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -91,6 +94,10 @@ logger.setLevel(logging.INFO)
 # What one more attempt needs beyond its wait: the request itself, then the
 # SSM write and the seven schedule calls.
 _ATTEMPT_HEADROOM_SECONDS = HTTP_TIMEOUT_SECONDS + 15
+
+# Kept free at the end of the run, so an order server that will not start is
+# reported by its own error and not by a Lambda timeout.
+_SERVER_HEADROOM_SECONDS = 30
 
 
 def _generate_with_retry(client_id, pin, totp_secret, context):
@@ -209,4 +216,13 @@ def lambda_handler(event, context):
     logger.info(
         "dhan token refreshed: %s (token %s...)", json.dumps(result), access_token[:12]
     )
+
+    # LAST, and only on a trading day with a stored token. If it fails it raises
+    # (error-notifier tells the phone) - the token and the schedules above are
+    # already in place, and nothing re-runs this function: its async retries are 0.
+    left = (
+        context.get_remaining_time_in_millis() / 1000 - _SERVER_HEADROOM_SECONDS
+        if context else None
+    )
+    result["order_server"] = start_order_server(left)
     return result

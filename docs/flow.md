@@ -32,6 +32,7 @@ flowchart TD
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
         TREND["<b>strategy-trend-pullback</b><br/><i>invoked on day_trend up/down,<br/>and on ticks while it holds a position</i>"]
         FIVE["<b>strategy-five-ema-short</b><br/><i>invoked on every 5-min tick<br/>since 2026-12-20, paper, 1 lot</i>"]
+        GAMMA["<b>strategy-gamma-blast</b><br/><i>its own timer, every minute 13:59-15:19<br/>expiry day only, paper, 1 lot (2026-12-29)</i>"]
         REC["<b>pattern-recorder</b> v2.1, rules v2.4<br/><i>invoked on each 5-min tick<br/>live since 2026-11-09 16:04<br/>no Telegram since 2026-11-23</i>"] --> PEV[("pattern_events")]
         REC -->|"Event: each alert, once"| RM
         REC -->|"Event: every tick, last step"| RM
@@ -45,6 +46,8 @@ flowchart TD
         SWEEP -->|"sync: entries + trade steps"| OM
         TREND -->|"sync: the entry, then its steps"| OM
         FIVE -->|"sync: the entry, then its exit"| OM
+        GAMMA -->|"sync: may I buy? must I get out?"| RM
+        GAMMA -->|"sync: the buy, then the sale"| OM
         OM --> POS[("position_master<br/><i>the paper position record</i>")]
         OM --> OPT[("option_paper_position<br/><i>the paper 1 ITM option, since 2026-11-28</i>")]
         DHANR{{"Dhan data reads<br/><i>option chain, quotes - no order</i>"}} -.-> OM
@@ -55,6 +58,7 @@ flowchart TD
         SWEEP --> LOG{{"CloudWatch log"}}
         TREND --> LOG
         FIVE --> LOG
+        GAMMA --> LOG
     end
 
     POLL["intraday-fno-poller<br/><i>its own cron, every 5 min<br/>09:36-15:31, 71x/day</i>"] --> PTBL[("fno_5m_snapshot<br/>fno_5m_leg")]
@@ -119,6 +123,7 @@ Read in clock order, a weekday looks like this:
 | then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23); not on an expiry day (since 2026-12-26) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14); not on an expiry day (since 2026-12-26) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-12-20) | `strategy-five-ema-short` | **invoke** | nothing itself: its entry and its exit go to `order-manager` (paper, 1 lot) |
+| every minute 13:59 to 15:19, Mon to Fri (since 2026-12-29); trades only on an expiry day | `strategy-gamma-blast` | EventBridge, its own three schedules | `option_1m`; its buy and its sale go to `order-manager` (paper, 1 lot) |
 | on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once) |
 | 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it reads, writes nothing |
 | on failure only | `error-notifier` | log subscription | Telegram |
@@ -140,7 +145,8 @@ judgement and invokes the detector, which logs. The manager is invoked by
 (no-trend alerts route nowhere since 2026-11-19). Since 2026-11-14 the recorder also hands it every
 tick, which goes to `TICK_PLAYBOOKS` (the sweep, and the 5 EMA short since 2026-12-20)
 whatever the regime. On an expiry day the risk manager leaves the trend and the sweep out (since 2026-12-26),
-so only the 5 EMA short is invoked.
+so only the 5 EMA short is invoked. The expiry day's own playbook, `strategy-gamma-blast`, is not part of this chain: it has its
+own every-minute timer (since 2026-12-29) and calls the risk manager and the order manager itself.
 
 **Why chained rather than four crons.** Each step's input *is* the previous
 step's output. A cron on the sentiment function would have to guess how long

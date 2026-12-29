@@ -31,6 +31,14 @@ MORNING_BRIEF_V2 = os.environ.get("MORNING_BRIEF_V2", "").strip().lower() in ("1
 # only LOGGED. "on" = it is sent to Telegram. The evening run never writes.
 EVENING_BRIEF = os.environ.get("EVENING_BRIEF", "").strip().lower() in ("1", "on", "true", "yes")
 
+# THE ORDER SERVER (server.py, Amar 2026-12-28): the evening run stops it. Found by the
+# value of its `purpose` tag. Never stopped before ORDER_SERVER_STOP_FROM (IST), whatever
+# starts the run: a test by hand in market hours must not cut the way out for orders.
+# A stop took 18 s (measured 2026-12-28); after ORDER_SERVER_STOP_SECONDS it is called failed.
+ORDER_SERVER_TAG = os.environ.get("ORDER_SERVER_TAG", "dhan-order-gateway")
+ORDER_SERVER_STOP_FROM = "15:30"
+ORDER_SERVER_STOP_SECONDS = int(os.environ.get("ORDER_SERVER_STOP_SECONDS", "90"))
+
 # The VIX line compares today's move with the daily moves of the last N
 # sessions (Amar 2026-11-22: "vs its own last 20 days", no fixed band).
 VIX_RANK_SESSIONS = int(os.environ.get("VIX_RANK_SESSIONS", "20"))

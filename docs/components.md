@@ -24,6 +24,7 @@
 | `strategy-range-liquidity-sweep` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-11-14; before that on a no-trend `sideways\|range-bound` alert) — one rule set since 2026-11-19, trade follow-up (since 2026-11-22: 2 of 3 lots booked at T1, the 15-min range midpoint; the last lot to T2), alert register → `playbook_alerts`; trades recorded through `order-manager` since P2a (2026-11-22), messages through it since P2b (2026-11-23) | **built, running** (sending since 2026-11-14 18:25; register on since 22:01; first live session 2026-11-16; `LEjjCOfb…` 2026-12-02 09:38 (lots by room); **`e4aCxyFT…` since 2026-12-05 15:09** - one trade at a time, never opens late; rollback version 16 = `LEjjCOfb…`; since 2026-12-12 19:39 it also runs while the trend holds a trade - one open trade per playbook, a risk-manager change only; not run on an expiry day since 2026-12-26 18:10, also a risk-manager change only) | [README](../strategy-range-liquidity-sweep/README.md) |
 | `strategy-trend-pullback` | Lambda function | on an alert whose `day_trend` is up or down — the trend-day hold playbook; since P2b (2026-11-23) also on every tick while it holds a position: entries through `order-manager`, the decided trail after entry; since 2026-12-09 the VWAP entry check (index and future) and the score's lots | **built, running** (sending since 2026-11-11 16:56; shadow from 2026-11-09 22:33; `TNPmQWKJ…` 2026-12-02 09:38 (lots by room); `wfjjQNt1…` 2026-12-05 15:35 (the early protect); **`r5wmb68y…` since 2026-12-09 17:51** - the VWAP check + lots by score, rollback version 8 = `wfjjQNt1…`; not run on an expiry day since 2026-12-26 18:10, a risk-manager change only) | [README](../strategy-trend-pullback/README.md) |
 | `strategy-five-ema-short` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-12-20) — the 5 EMA short at the 15-min high / low, PDH and PDL: SL = the setup candle's high, target 1:2, 1 lot, its own one position; every step through `order-manager` | **built, live on paper** (`IS+TC7MH…` since 2026-12-20 13:20, connected 13:22; first session Mon 2026-12-21) | [README](../strategy-five-ema-short/README.md) |
+| `strategy-gamma-blast` | Lambda function | **every minute 13:59 to 15:19 IST, Mon to Fri**, its own schedules (since 2026-12-29); leaves at once unless the option expires today — the expiry-day gamma blast: the ATM option up 20% in one minute, 1 lot; asks `risk-manager`, buys and sells through `order-manager` | **built, live on paper** (`U4a4QBp4…` since 2026-12-29 22:28; first expiry day Tue 2027-01-05) | [README](../strategy-gamma-blast/README.md) |
 | `order-manager` | Lambda function | synchronous invoke, one signal per call — from the sweep (P2a, since 2026-11-22 22:16), trend and risk-manager (P2b, since 2026-11-23). The only writer of `position_master` and the only sender of trade messages. Since 2026-11-28 also the paper 1 ITM option (`OPTION_PAPER=on`, from Mon 2026-11-30) → `option_paper_position`, priced live from Dhan (data reads only), one option line on the message. Since 2026-12-01 it stores the risk manager's confidence score on each opening row (`position_master.confidence`) with one line on the entry message (record only until 2026-12-09; since then the line shows the VWAP part) | **built, running** (P1 2026-11-22 21:16 IST; the kept connection + 256 MB since 2026-11-23 15:32; `0b6JDpBs…` 2026-11-28 18:08; `S+ZcDcpZ…` 2026-12-01 08:52; **`/NbCNtDU…` since 2026-12-09 17:51** (the confidence line), rollback version 4 = `S+ZcDcpZ…`) | [README](../order-manager/README.md) |
 
 Everything above the divider exists and runs. See
@@ -122,7 +123,7 @@ function has to authenticate itself and no token is refreshed by hand.
 | Schedule | `auth-dhan-broker-mon` … `-fri`, `Asia/Kolkata`: 07:30, 07:45, 08:00, 08:15, 08:30, each with retries at +5 and +10 min (from 2026-11-09; until then `cron(0 8 ? * MON-FRI *)`) |
 | Reads | `algo.trading_holiday`, `/algo/neon/connection`, `/algo/telegram/brief` |
 | Writes | `/algo/dhan/token` (SSM `SecureString`) |
-| Switches | `daily-market-sentiment-daily`, `intraday-data-loader-session`, `intraday-data-loader-close`, `intraday-data-loader-open`, `intraday-fno-poller-session`, `intraday-fno-poller-close`, `intraday-fno-poller-open`, `daily-market-sentiment-evening` (since 2026-11-23) — all eight, by name, from `MANAGED_SCHEDULE_NAMES` (each also needs its ARN in the role's policy, and a schedule with its own target role needs that role in `iam:PassRole`) |
+| Switches | `daily-market-sentiment-daily`, `intraday-data-loader-session`, `intraday-data-loader-close`, `intraday-data-loader-open`, `intraday-fno-poller-session`, `intraday-fno-poller-close`, `intraday-fno-poller-open`, `daily-market-sentiment-evening` (since 2026-11-23), `strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close` (since 2026-12-29) — all eleven, by name, from `MANAGED_SCHEDULE_NAMES` (each also needs its ARN in the role's policy, and a schedule with its own target role needs that role in `iam:PassRole`) |
 | Secrets | `DHAN_CLIENT_ID`, `DHAN_PIN`, `DHAN_TOTP_SECRET` as env vars |
 
 Mints a token from client id + PIN + TOTP and writes it to the parameter. An
@@ -133,7 +134,7 @@ failure raises; there is no fallback path.
 **It also decides whether the trading day happens at all.** A holiday is a
 weekday, so that weekday's schedule still fires on one: this is the only thing that
 runs before every session, which makes it the one symmetric decision point.
-On a holiday it disables all eight session schedules, sends a Telegram notice and
+On a holiday it disables all eleven session schedules, sends a Telegram notice and
 mints nothing; otherwise it mints, stores, and enables them. The session
 functions are therefore never invoked on a holiday rather than invoked and
 skipping. The calendar is [`algo.trading_holiday`](../trading-calendar/README.md),
@@ -488,13 +489,30 @@ It decides nothing about when it runs, how many trades it takes (3 a day) or how
 risk manager's. Its rules,
 the checks and the deploy are in its [README](../strategy-five-ema-short/README.md).
 
+### strategy-gamma-blast
+
+The expiry-day gamma blast (Amar, 2026-12-29): on the day an option expires, buy the ATM call or put of that contract when its
+price jumps 20% in one minute. Option prices only, paper, 1 lot.
+
+| | |
+|---|---|
+| Entry point | `handler.lambda_handler` |
+| Runtime | Python 3.14, zip package, 8 modules; 120 s, 256 MB |
+| Layers | `neon-db-driver`, `neon-access` |
+| Trigger | `strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close`: every minute 13:59 to 15:19 IST, Mon to Fri; on the holiday gate |
+| Reads | `near_expiry_ts` in `intraday_fno_data`, its own trades, `option_1m`; Dhan: one option chain, then one quote a minute |
+| Writes | `algo.option_1m`; the trades go to `order-manager` |
+| Invokes | `risk-manager` (sync: may I buy, must I get out), `order-manager` (sync) |
+| Secrets | `/algo/neon/connection`, `/algo/dhan/token` |
+| Switch | `MODE`: `off` (default), `rehearse` (prices only), `paper` (live value) |
+
+It runs outside the 5-min chain because a jump lasts a minute or two. Every limit stays with the risk manager. Its rules and the
+checks are in its [README](../strategy-gamma-blast/README.md).
+
 ## Planned
 
-**One agreed piece is waiting for its rules** (2026-12-26). What is still open:
+What is still open:
 
-- **A playbook for expiry days only:** Amar, 2026-12-26: "we will introduce new playbook for expiry trades only". Its rules
-  are not given yet and nothing is designed. `order-manager` buys the next weekly on an expiry day, so trading the contract
-  that expires that day would need a change there too.
 - **Dhan orders and Dhan's kill switch: parked 2026-11-28** (Amar: "we are doing paper trading"). Each needs its own approval; they would need a static IP (VPC + NAT + Elastic IP), not pursued.
 - **Market structure as its own playbook: on hold since 2026-11-30** (Amar: structure is a confirmation, not the decider). It is part of the confidence score instead.
 - **The futures' 15:30 / 15:35 candles: not decided.** F&O trades to 15:40, but every component stops at 15:30, so they are never stored. See [the closing auction](architecture.md#the-closing-auction-the-index-stops-at-1515).

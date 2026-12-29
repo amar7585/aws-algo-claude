@@ -29,6 +29,9 @@ import html
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 NAMES = {"strategy-five-ema-short": "5 EMA", "strategy-trend-pullback": "TREND", "strategy-range-liquidity-sweep": "SWEEP"}
+# These trade an OPTION PRICE only (the expiry-day gamma blast, 2026-12-29): no Nifty line, no LONG / SHORT, and their steps
+# are named by the minute itself, not by a 5-min candle's start.
+OPTION_ONLY = {"strategy-gamma-blast": "EXPIRY"}
 LEVELS = {"orh": "15-min high", "orl": "15-min low", "pdh": "PDH", "pdl": "PDL",
           "15min high": "15-min high", "15min low": "15-min low"}
 OPENING = ("ENTRY", "RE-ENTRY")
@@ -74,8 +77,16 @@ def side(sig):
     return "LONG" if sig["direction"] == "long" else "SHORT"
 
 
+def minute(ts):
+    """A one-minute check's own time, 12-hour: 14:10 -> 2:10 PM."""
+    return clock(int(ts) - 300)
+
+
 def name(sig):
-    return f"{NAMES.get(sig['playbook'], sig['playbook'])} {side(sig)}"
+    """REAL in front when the trade is a real Dhan order (2026-12-29, live.py); a paper trade reads as before."""
+    if sig["playbook"] in OPTION_ONLY:
+        return OPTION_ONLY[sig["playbook"]] + (f" {contract(sig['option']['trading_symbol'])}" if sig.get("option") else "")
+    return f"{'REAL ' if sig.get('real') else ''}{NAMES.get(sig['playbook'], sig['playbook'])} {side(sig)}"
 
 
 def contract(symbol):
@@ -104,12 +115,31 @@ def _dist(level, entry):
     return f"{n0(level)} ({abs(float(level) - float(entry)):.0f} pts)"
 
 
+def entry_option_only(sig, o):
+    c, n = sig["option"], int(sig["lots"])
+    a, b = float(c["jump_from"]), float(c["jump_to"])
+    return _msg([(f"{OPTION_ONLY[sig['playbook']]} · BUY {contract(o['symbol'])} @ {float(o['price']):.2f} · {lots(n)} · {minute(sig['candle_ts'])}", True),
+                 (f"Jumped {(b / a - 1) * 100:.0f}% in one minute ({a:.2f} to {b:.2f})", False),
+                 (f"SL: below {float(c['stop']):.2f} · out by 3:15 PM", False)])
+
+
+def exit_option_only(sig, trade, day):
+    """Its result in rupees and option prices. The kill switch can be the 5-minute run's step, so it carries no time."""
+    kind, net = sig["kind"], float(trade["net"])
+    when = "" if kind in ("TIME EXIT", "KILL SWITCH EXIT") else f" · {minute(sig['candle_ts'])}"
+    lines = [(f"{'🛑' if kind in FORCED else _mark(net)} {EXITS[kind]} · {name(sig)} {contract(trade['symbol'])}{when}", True),
+             (f"{rupees(net)} after charges", True), (f"₹{float(trade['bought']):.2f} → ₹{float(trade['sold']):.2f}", False)]
+    if day is not None:
+        lines.append((f"Day so far: {rupees(day['net'])} ({day['closed']} closed)", False))
+    return _msg(lines)
+
+
 def entry(sig, o):
     kind, n, px = sig["kind"], int(sig["lots"]), float(sig["price"])
     head = f"{'🟢' if sig['direction'] == 'long' else '🔴'} " + ("RE-ENTRY · " if kind == "RE-ENTRY" else "") + f"{name(sig)} · {clock(sig['candle_ts'])}"
     lines = [(head, True)]
     if o is not None:
-        lines += [(f"BUY {contract(o['symbol'])} @ ₹{float(o['price']):.2f} · {lots(n)}", True), (f"Nifty {n0(px)}", False)]
+        lines += [(f"{'BOUGHT' if sig.get('real') else 'BUY'} {contract(o['symbol'])} @ ₹{float(o['price']):.2f} · {lots(n)}", True), (f"Nifty {n0(px)}", False)]
     else:
         lines.append((f"Nifty {n0(px)} · {lots(n)}", True))
     if sig.get("stop_loss") is not None:
@@ -143,8 +173,16 @@ def plain_reason(reason):
     return "; ".join(out) or "refused by the risk manager"
 
 
+def alert(title, *lines):
+    """A real order needs a look (live.py): loud, and nothing else in it."""
+    return _msg([(f"🚨 {title}", True)] + [(x, False) for x in lines if x])
+
+
 def rejected(sig):
-    return _msg([(f"⛔ SKIPPED · {name(sig)} · {clock(sig['candle_ts'])}", True), (plain_reason(sig.get("refused_reason")), False)],
+    if sig.get("real") and not str(sig.get("refused_reason") or "").startswith(tuple(p for p, _ in PLAIN_REASONS)):
+        return _msg([(f"⛔ NOT BOUGHT · {name(sig)} · {clock(sig['candle_ts'])}", True), (str(sig["refused_reason"]), False)])
+    when = minute if sig["playbook"] in OPTION_ONLY else clock
+    return _msg([(f"⛔ SKIPPED · {name(sig)} · {when(sig['candle_ts'])}", True), (plain_reason(sig.get("refused_reason")), False)],
                 silent=True)
 
 
@@ -199,6 +237,8 @@ def exit_(sig, before, after, trade, day):
         lines.append(((f"🛑 {word}" if kind in FORCED else f"{_mark(pts)} {word}") + f" · {name(sig)}{when}", True))
         lines.append((f"Index {pts:+.1f} lot-points (no paper option on this trade)", True))
     lines.append((f"Nifty {n0(e)} → {n0(px)}", False))
+    if sig.get("sale_note"):            # a real position that was already sold outside the system
+        lines.append((sig["sale_note"], False))
     if sig.get("watch"):
         lines.append(("Watching to re-enter until 3:00 PM", False))
     if day is not None:
@@ -217,6 +257,10 @@ def build(sig, before, after, o, trade, day, money=None):
     kind = sig["kind"]
     if kind in EXITS and before is not None and before.get("status") == "WATCHING":
         return None                     # out already: the step only ends the watch (as WATCH ENDED, not sent)
+    if sig["playbook"] in OPTION_ONLY and kind == "ENTRY":
+        return entry_option_only(sig, o)
+    if sig["playbook"] in OPTION_ONLY and kind in EXITS:
+        return exit_option_only(sig, trade, day)
     if kind in OPENING:
         return entry(sig, o)
     if kind == "REJECTED":

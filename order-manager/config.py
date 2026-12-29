@@ -16,7 +16,7 @@ POSITION_TABLE = "algo.position_master"
 INSTRUMENT_TABLE = "algo.instrument_master"
 UNIQUE_CONSTRAINT = "position_master_one_per_entry"
 
-# Paper mode only until the Dhan phase (P5) adds 'LIVE' with its own migration.
+# A paper position is stored as PAPER / paper, a real one as LIVE / dhan (live.py, since 2026-12-29).
 TRADE_MODE = "PAPER"
 BROKER_ID = "paper"
 PRODUCT_TYPE = "INTRADAY"
@@ -47,6 +47,9 @@ OPTION_TABLE = "algo.option_paper_position"
 OPTION_DEPTH_ITM = 1            # Amar 2026-11-28: "1 ITM"
 STRIKE_STEP = 50                # NIFTY strikes
 OPTION_SEGMENT = "NSE_FNO"      # raw Dhan code
+# These playbooks NAME the contract to buy in their opening signal (`option`): the ATM option that expires today
+# (the expiry-day gamma blast, Amar 2026-12-29). They must name it, and nobody else may.
+NAMED_CONTRACT_PLAYBOOKS = ("strategy-gamma-blast",)
 
 # Dhan DATA reads only (no order API, no static IP). The token is auth-dhan-broker's, read from SSM.
 TOKEN_PARAMETER_NAME = os.environ.get("TOKEN_PARAMETER_NAME", "/algo/dhan/token")
@@ -59,6 +62,41 @@ CHAIN_PACING_SECONDS = float(os.environ.get("DHAN_CHAIN_PACING_SECONDS", "3.1"))
 QUOTE_PACING_SECONDS = float(os.environ.get("DHAN_QUOTE_PACING_SECONDS", "1.1"))
 DHAN_RETRIES = int(os.environ.get("DHAN_RETRIES", "3"))
 DHAN_TIMEOUT_SECONDS = float(os.environ.get("DHAN_TIMEOUT_SECONDS", "6"))
+
+# ---- REAL DHAN ORDERS (Amar 2026-12-29: "no shadow mode make 5 ema live"; "Build, test and deploy both functions with live") -----
+# LIVE_PLAYBOOK empty = every trade is on paper. "strategy-five-ema-short" = each NEW 5 EMA trade is a real Dhan order, with no
+# paper trade beside it; the trend and the sweep stay on paper. Any other value stops the function at once. A position already
+# stored as LIVE is sold for real whatever this says. AMAR turns it on and off.
+LIVE_ALLOWED = ("strategy-five-ema-short",)
+LIVE_PLAYBOOK = os.environ.get("LIVE_PLAYBOOK", "").strip()
+if LIVE_PLAYBOOK and LIVE_PLAYBOOK not in LIVE_ALLOWED:
+    raise ValueError(f"LIVE_PLAYBOOK must be empty or one of {list(LIVE_ALLOWED)}, got {LIVE_PLAYBOOK!r}")
+if LIVE_PLAYBOOK and not OPTION_PAPER:
+    raise ValueError("LIVE_PLAYBOOK needs OPTION_PAPER=on: a real trade is stored on the same option record")
+LIVE_MAX_LOTS = 1
+ORDER_TABLE = "algo.order_master"
+ORDER_TYPE = "LIMIT"
+ORDER_VALIDITY = "DAY"
+ORDER_PRICE_BUFFER = "2"        # rupees beyond the last price (Amar 2026-12-29, the approved plan: "at most ₹2 above")
+ORDER_TICK = "0.05"             # NSE option price step
+
+# The only function that can place, change or cancel an order (its traffic leaves from the registered address).
+ORDER_SENDER_FUNCTION = os.environ.get("ORDER_SENDER_FUNCTION", "dhan-order-sender").strip()
+SENDER_TIMEOUT_SECONDS = 24     # its usual answer takes under a second; past this the order is looked up, not sent again
+# Reads need no registered address and go straight to Dhan.
+DHAN_ORDERS_URL = os.environ.get("DHAN_ORDERS_URL", "https://api.dhan.co/v2/orders")
+DHAN_POSITIONS_URL = os.environ.get("DHAN_POSITIONS_URL", "https://api.dhan.co/v2/positions")
+ORDER_READ_TIMEOUT_SECONDS = 4
+
+POLL_SECONDS = 0.5
+BUY_WAIT_SECONDS = 10           # then the buy is cancelled and there is no trade
+SALE_WAIT_SECONDS = 3           # then the sale's price is lowered
+CANCEL_WAIT_SECONDS = 3         # per try, two tries
+SALE_RESERVE_SECONDS = 12       # of the run, kept for cancelling a sale that did not go through, and for its alert
+RUN_MARGIN_SECONDS = 3          # a real step stops waiting this long before Lambda ends the run
+# One run works an order for this long; a run that died is taken over after it. Longer than this function's timeout (45 s)
+# and shorter than Lambda's first retry (60 s after a failure).
+LEASE_SECONDS = 50
 
 # Estimated charges for a BOUGHT option, per order. FROM MEMORY (2024-25 rates) - NOT VERIFIED against Dhan's
 # charge sheet; the ₹20,000 daily-loss check counts them (as replayed, ~₹100 a trade).

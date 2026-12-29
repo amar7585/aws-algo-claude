@@ -36,7 +36,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS algo.position_master (
     position_id                 bigint   GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     broker_id                   text     NOT NULL DEFAULT 'paper',
-    trade_mode                  text     NOT NULL CHECK (trade_mode IN ('PAPER')),   -- 'LIVE' comes with the Dhan-phase migration
+    trade_mode                  text     NOT NULL CHECK (trade_mode IN ('PAPER', 'LIVE')),   -- LIVE = a real Dhan trade (2026-12-29)
     playbook                    text     NOT NULL,   -- the deciding function, e.g. strategy-range-liquidity-sweep
     signal_key                  text     NOT NULL,   -- the playbook's own idea id (the first one, when duplicates merge)
     session_start               bigint   NOT NULL,   -- IST midnight of the session
@@ -126,5 +126,55 @@ CREATE TABLE IF NOT EXISTS algo.option_paper_position (
     updated_at              bigint   NOT NULL,
     CONSTRAINT option_paper_position_units CHECK (open_units = buy_qty - sell_qty)
 );
+
+-- REAL DHAN ORDERS (Amar 2026-12-29: "no shadow mode make 5 ema live"; migrations/2026-12-29-order-master.sql, then
+-- 2026-12-29-live-orders.sql). One row per order, written ONLY by order-manager and stored BEFORE the order is sent;
+-- position_id is empty until the buy is filled and stored. The two unique indexes are what makes a double order
+-- impossible: one BUY per trade, ever, and one unfinished SALE. Times are epoch seconds; quantities are units.
+CREATE TABLE IF NOT EXISTS algo.order_master (
+    order_id            bigint   GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    mode                text     NOT NULL CHECK (mode IN ('LIVE')),
+    correlation_id      text     NOT NULL CHECK (correlation_id ~ '^[A-Za-z0-9_-]{1,30}$'),   -- Dhan's rule
+    position_id         bigint   REFERENCES algo.position_master (position_id),
+    playbook            text     NOT NULL,                 -- playbook + entry_ts + position_type = the trade
+    session_start       bigint   NOT NULL,
+    entry_ts            bigint   NOT NULL,                 -- the trade's entry candle START
+    position_type       text     NOT NULL CHECK (position_type IN ('LONG', 'SHORT')),
+    kind                text     NOT NULL,                 -- the step: ENTRY, STOP, TARGET, ...
+    candle_ts           bigint   NOT NULL,                 -- the step's 5-min candle START
+    attempt             integer  NOT NULL DEFAULT 1 CHECK (attempt > 0),
+    side                text     NOT NULL CHECK (side IN ('BUY', 'SELL')),
+    option_security_id  text     NOT NULL,
+    exchange_segment    text     NOT NULL,                 -- raw Dhan code, 'NSE_FNO'
+    trading_symbol      text     NOT NULL,                 -- for reading only
+    product_type        text     NOT NULL,                 -- INTRADAY
+    order_type          text     NOT NULL,                 -- LIMIT
+    validity            text     NOT NULL,                 -- DAY
+    quantity            integer  NOT NULL CHECK (quantity > 0),      -- units
+    limit_price         numeric  NOT NULL CHECK (limit_price > 0),   -- a waiting sale's price is lowered
+    last_price          numeric  NOT NULL CHECK (last_price > 0),    -- the option's last price when the order was made
+    bid                 numeric,                           -- best prices at that moment; buys only (the chain read)
+    ask                 numeric,
+    request             jsonb    NOT NULL,                 -- the body of Dhan's POST /v2/orders, without the client id
+    detail              jsonb    NOT NULL,                 -- contract, option type, lot size: enough to store the fill later
+    status              text     NOT NULL,                 -- SENDING / UNKNOWN / REFUSED / NOT_SENT, else Dhan's own word
+    broker_order_id     text,
+    filled_qty          integer,
+    avg_price           numeric,                           -- Dhan's average traded price
+    error               text,
+    sent_at             bigint,
+    filled_at           bigint,
+    lease_until         bigint   NOT NULL,                 -- one run works the order until then
+    done_at             bigint,                            -- finished: filled, refused, rejected, cancelled or never sent
+    created_at          bigint   NOT NULL,
+    updated_at          bigint   NOT NULL,
+    CONSTRAINT order_master_one_per_step UNIQUE (mode, correlation_id),
+    CONSTRAINT order_master_traded_facts CHECK (status <> 'TRADED' OR (broker_order_id IS NOT NULL AND filled_qty > 0
+        AND avg_price > 0 AND filled_at IS NOT NULL AND done_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS order_master_one_buy
+    ON algo.order_master (playbook, entry_ts, position_type) WHERE side = 'BUY';
+CREATE UNIQUE INDEX IF NOT EXISTS order_master_one_open_sale
+    ON algo.order_master (playbook, entry_ts, position_type) WHERE side = 'SELL' AND done_at IS NULL;
 
 COMMIT;

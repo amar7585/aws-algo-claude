@@ -285,6 +285,21 @@ daily read, no width profile) and the brief itself is not stored (every number i
 | NEXT SESSION | the day + the expiry list | PDH / PDL for tomorrow ([without the auction](#pdh--pdl-without-the-closing-auction-2026-12-20)), and the next weekly expiry. No PDC since 2026-12-23: the official close is not out at 15:45 |
 | SYSTEM | counts | 5-min candles, 15-min rows (+ option rows), 5-min option snapshots stored today |
 
+**2026-12-28: the evening run stops the order server** (Amar: "shutdown with the evening brief message so it will be
+acknowledged that ec2 instance is turned off"). auth-dhan-broker starts it with the token; `server.py` stops it here,
+**before anything else in the run**, so a failed brief cannot leave it on, and waits until EC2 says it is off
+(18-24 s measured; the brief goes out that much later). Every evening message ends with one line:
+- `Order server: off`, or `off (it was already off)`;
+- `Order server: STOP FAILED, still running`, with the reason logged at ERROR (error-notifier reports it).
+
+**Never before 15:30 IST**, whatever starts the run: this brief is also run by hand to test it, once at 11:00, and that
+must not cut the way out for orders. Then nothing is stopped and the message has no extra line. On a closure the
+calendar did not have, there is still no brief, but if the server was on, one short message says that it is off.
+- **Deployed 21:18:16 IST:** CodeSha256 `1k8rn6hg…` (`handler`, `config`, `phone` changed, `server` new; the other 10
+  modules are byte-equal; environment unchanged). **Rollback: version 9** = `FYjTO03Q…`; then stop the server by hand.
+- **Checked:** 21 offline cases; live smoke `{"brief": "evening", "skip_telegram": true}` at 21:18: the server went from
+  running to stopped, 39.2 s, 3 Dhan calls, 0 missing. First scheduled run: Tue 2026-12-29 15:45.
+
 **2026-11-23: the ALERTS line dropped.** It counted the raw pattern alerts sent to Telegram, which no
 longer exist (Amar: "stick with the new flow"). `db.read_day_alerts` and the brief's `alerts` input are
 removed, and the section is now `TRADES`.
@@ -378,6 +393,7 @@ brief.py         the morning brief, every line pure (2026-11-22)
 evening.py       the evening brief, every line pure (2026-11-23)
 pd_levels.py     PDH / PDL without the closing auction (2026-12-20)
 phone.py         the phone layout of both briefs, pure (live since 2026-12-23)
+server.py        stops the order server in the evening run (2026-12-28)
 chain.py         option-chain aggregates - VERBATIM COPY of intraday-fno-poller/chain.py
 config.py        this function's tunables
 params.py        the Dhan token and Telegram config
@@ -640,6 +656,8 @@ No credentials in environment variables. `/algo/telegram/brief` is a
 | `ssm:GetParameter` | `/algo/dhan/token`, `/algo/telegram/brief`, `/algo/neon/connection` |
 | `kms:Decrypt` | `Resource: "*"` with `kms:ViaService = ssm.<region>.amazonaws.com` |
 | `logs:*` | `AWSLambdaBasicExecutionRole` |
+| `ec2:StopInstances` | instances tagged `purpose = dhan-order-gateway` only (policy `order-server-stop`) |
+| `ec2:DescribeInstances` | `*` (EC2 allows no narrower scope) |
 
 The parameter names carry a leading slash but the ARN does **not** double it —
 `parameter/algo/dhan/token`.

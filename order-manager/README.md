@@ -4,12 +4,12 @@
 
 **The one common order manager.** The playbooks decide; every step they take (an entry, T1, an exit, a re-entry, a stop move, a time exit) is handed here, **one signal per synchronous call**, and this function carries it out.
 
-**Paper mode (now):**
-- no order is placed and **no order is saved**;
+**Paper (every playbook, unless switched to real orders):**
+- no order is placed;
 - the step updates the one position row in `algo.position_master`;
 - the step's phone message goes to Telegram ([phone.py](phone.py) writes it, live since 2026-12-23 10:53 IST; before that the caller's text went out).
 
-**The Dhan phase (P5, its own approval):** the same entry point will place the Dhan order, and only then is an order record kept.
+**Real Dhan orders (built and deployed 2026-12-29):** for the 5 EMA only, when `LIVE_PLAYBOOK` names it ([below](#real-dhan-orders-for-the-5-ema--deployed-tue-2026-12-29-2124-ist)). The trend and the sweep stay on paper.
 
 This follows `trading-algo` (`managers/execution_router.py`):
 - the strategy returns a signal;
@@ -21,13 +21,76 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip package, 9 modules since 2026-12-23 (+ `phone`); 8 since 2026-11-28 (+ `option`, `dhan`, `params` for the option paper; 5 before) |
+| Runtime | Python 3.14, zip package, 12 modules since 2026-12-29 (+ `order`, `broker`, `live`), timeout 45 s (30 s before); 9 since 2026-12-23 (+ `phone`); 8 since 2026-11-28 (+ `option`, `dhan`, `params` for the option paper; 5 before) |
 | Layers | `neon-db-driver` + `neon-access` |
 | Trigger | **synchronous invoke** by a playbook or the risk manager. P1 (2026-11-22 21:16 IST): called by nothing. The sweep calls it since P2a (2026-11-22 22:16 IST); the trend playbook and `risk-manager` since P2b (2026-11-23) |
-| Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only) |
-| Writes | `algo.position_master` and, since 2026-11-28, `algo.option_paper_position` — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
+| Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only); for a real trade also Dhan's orders and positions |
+| Writes | `algo.position_master`, since 2026-11-28 `algo.option_paper_position` and, since 2026-12-29, `algo.order_master` (migrations [table](../migrations/2026-12-29-order-master.sql), [real orders](../migrations/2026-12-29-live-orders.sql); real orders only) — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
-| Status | **running.** SL MOVED with booked / open lots `0Sj+Rgo5…` since 2026-12-24 11:43:10 IST (rollback version 6). The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+| Status | **running.** The named contract for [strategy-gamma-blast](../strategy-gamma-blast/README.md) `oRcw9r7L…` since 2026-12-29 21:31 IST (rollback version 8 = `g09FWfcg…`, the real-order build). Real orders for the 5 EMA `g09FWfcg…` since 2026-12-29 21:24 IST, deployed with `LIVE_PLAYBOOK` unset, **switched on by Amar 22:27 IST** (rollback version 7 = `0Sj+Rgo5…`). Shadow orders `3Jqy5biw…` 20:10 to 21:24 that evening, no trade ran on it. SL MOVED with booked / open lots `0Sj+Rgo5…` since 2026-12-24 11:43:10 IST (rollback version 6). The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+
+## Real Dhan orders for the 5 EMA — DEPLOYED Tue 2026-12-29 21:24 IST (CodeSha256 `g09FWfcg…`)
+
+Amar, 2026-12-29: "so 5 ema signal will trigger the real order no paper trading order", "no shadow mode make 5 ema live",
+"do all the steps". Path: this function → [dhan-order-sender](../dhan-order-sender/README.md) → the fixed-address server → Dhan.
+
+**The switch is `LIVE_PLAYBOOK`; Amar runs it.** Each command replaces the whole environment, so it carries all variables:
+
+```powershell
+aws lambda update-function-configuration --region ap-south-1 --function-name order-manager --environment "Variables={OPTION_PAPER=on,OPTION_PAPER_FROM=1795977000,LIVE_PLAYBOOK=strategy-five-ema-short}" --query "Environment.Variables"
+```
+```powershell
+aws lambda update-function-configuration --region ap-south-1 --function-name order-manager --environment "Variables={OPTION_PAPER=on,OPTION_PAPER_FROM=1795977000}" --query "Environment.Variables"
+```
+
+- **On:** each NEW 5 EMA trade is a real order, with no paper trade beside it. Off (empty): new trades are on paper.
+- **An open real trade is always sold for real,** whatever the switch says; an open paper trade ends on paper.
+- Any other playbook name stops the function at once. A dry run never sends an order.
+- The rules and limits are the paper ones: 1 lot, 3 trades a day, no entry after 15:00, out at 15:15, ₹20,000 daily loss.
+  That loss limit counts all playbooks together, paper and real.
+
+**The buy** ([live.py](live.py)): LIMIT at the last price + ₹2, INTRADAY, 1 lot at most. The order row is stored and committed
+**before** the order is sent. Not filled in 10 s: cancelled, confirmed, no trade, message "NOT BOUGHT" with the reason.
+
+**The sale:** Dhan's own position is read first, so never more than is held is sold. LIMIT at the last price − ₹2, lowered every
+3 s until it is sold. Not sold in the run: cancelled, phone alert "REAL POSITION NOT SOLD", and the step is retried (twice within
+3 minutes, then at each 5-minute tick). Sold by hand or by Dhan: stored at that sale's price, nothing is sent.
+
+**No double order:**
+- the correlation id is fixed per trade and step (`5ES-<entry epoch>-EN-1`), and an order is sent once, never re-sent;
+- when the answer is lost, Dhan's order book is asked for that id. A lost buy that Dhan does not have is given up, never bought later;
+- [`algo.order_master`](schema.sql) itself refuses a second BUY for a trade and a second unfinished SALE;
+- one run works an order at a time (`lease_until`, 50 s); a run that died is taken over by the next.
+
+**The record:** `position_master.trade_mode = LIVE`, `broker_id = dhan`; the option row holds Dhan's average price and order id.
+Messages say `REAL 5 EMA SHORT` and `BOUGHT`. A failed message never undoes a real trade.
+
+**Checked 2026-12-29:**
+- offline (`test_live.py` in `pattern-recorder/replay/out/p5-dhan-orders-2026-11-28/`): both functions against a pretend Dhan: filled, late,
+  never filled, refused, rejected, no answer, 5xx, server down, sold by hand, two runs at once; and a run killed, or the database
+  lost, at **every** point of a buy and a sale. Never two buys, never more sold than bought. **34 of 34 deliberate faults caught;**
+- paper trades identical to the code before (22 steps: answers, messages, rows, log); the option-paper and message tests pass;
+- on the live database in a transaction that was undone: the statements, and the table refusing a double buy / sale;
+- after the deploy: two dry runs (6.3 s cold, 1.7 s warm), the reads on the real account, and Dhan's address check through the
+  server: **orders allowed**. The switch-on command was tried on a throwaway copy.
+- **Not proven yet: a real order.** The first live 5 EMA trade is the first order Dhan gets from this system.
+
+**Known limits:** no stop order rests at Dhan; exits are decided at the 5-minute close and sent about 2 minutes later, as on paper.
+If AWS, Dhan or the server fails while a trade is open, it must be sold in the Dhan app. The evening brief still heads its list
+"TRADES (paper)", also for a real trade (`daily-market-sentiment/evening.py`, not changed).
+
+**Evening check** (all three must be 0):
+
+```sql
+SELECT (SELECT count(*) FROM algo.order_master WHERE done_at IS NULL) AS unfinished_orders,
+  (SELECT count(*) FROM algo.position_master WHERE trade_mode = 'LIVE' AND status = 'OPEN') AS real_positions_open,
+  (SELECT count(*) FROM algo.order_master m LEFT JOIN (SELECT o.position_id, x.value v FROM algo.option_paper_position o
+     CROSS JOIN LATERAL jsonb_array_elements(o.fills) x) f ON f.position_id = m.position_id AND f.v->>'order_id' = m.broker_order_id
+     AND (f.v->>'price')::numeric = m.avg_price WHERE m.status = 'TRADED' AND f.position_id IS NULL) AS orders_without_their_fill;
+```
+
+**Rollback:** the OFF command is enough. The old code is version 7 (it needs no table change); **not while a real trade is open**,
+because version 7 would close it on paper only.
 
 ## The phone message format — BUILT 2026-12-22, DEPLOYED Wed 2026-12-23 10:53 IST (CodeSha256 `0mHG9CmQ…`, rollback = version 5)
 
@@ -110,6 +173,23 @@ Message text only.
 - Code `/NbCNtDUdhxyG6kMPzro2LVcE6t6Ila2SJsWDxrAqaQ=` (8 modules; `handler` changed). It can deploy in any order with
   the other three.
 - The record-only example in the contract section below is history since this deploy.
+
+## A named contract, for the expiry playbook only — DEPLOYED 2026-12-29 21:31 IST (Amar: "deploy now")
+
+This function picks the option itself: 1 ITM, and next week's on an expiry day. [strategy-gamma-blast](../strategy-gamma-blast/README.md) trades the contract that expires that day, at
+the ATM, so its `ENTRY` / `REJECTED` names it in one extra block:
+
+```json
+"option": {"option_security_id": "50001", "exchange_segment": "NSE_FNO", "trading_symbol": "NIFTY 05JAN 25250 PE", "strike": 25250,
+           "option_type": "PE", "expiry_ts": "<IST midnight>", "stop": 22.5, "jump_from": 22.5, "jump_to": 37.2}
+```
+
+- `config.NAMED_CONTRACT_PLAYBOOKS`: that playbook **must** name its contract and no other playbook may. A wrong side, strike,
+  segment or an expired date stops with an error.
+- One live quote prices the buy. `stop`, `jump_from` and `jump_to` are kept in the buy's own fill: its stop is an option price.
+- **Paper only:** it is not in `LIVE_ALLOWED`, so it can never become a real order, whatever `LIVE_PLAYBOOK` says.
+- Its phone messages start with `EXPIRY`, show the minute itself and no Nifty line.
+- The other playbooks: identical on 36 past days, and the real-order suite passes unchanged.
 
 ## The contract — `contract_version` 1
 
@@ -268,7 +348,7 @@ Amar: "Run it". Project `nameless-mountain-15353651` / `Algo`, confirmed first. 
   - `position_master_balance_status` (OPEN with a zero balance);
   - `position_master_refused_reason` (REFUSED without a reason);
   - the instrument foreign key (`99999999`);
-  - `position_master_trade_mode_check` (`LIVE`);
+  - `position_master_trade_mode_check` (`LIVE`; allowed since 2026-12-29);
   - `position_master_lot_size_check` (0).
 - **Afterwards:** `algo.position_master` does not exist yet, and no temporary table is left.
 
@@ -457,7 +537,7 @@ second.
 - Handler `handler.lambda_handler`, set under Code → Runtime settings → Edit.
 - Layers: `neon-db-driver` + `neon-access` (the same ARNs as the other database functions).
 - Timeout 30 s and memory 128 MB, to be re-measured on the smoke: Neon wakes inside `connect()`. **From P2b: 256 MB.**
-- **Environment:** none until 2026-11-28; since then `OPTION_PAPER=on` and `OPTION_PAPER_FROM=1795977000` (unset = off = the old behaviour).
+- **Environment:** none until 2026-11-28; since then `OPTION_PAPER=on` and `OPTION_PAPER_FROM=1795977000` (unset = off = the old behaviour); since 2026-12-29 also `ORDER_MODE=shadow` (unset = off).
 
 **Its own role, `order-manager-role`** ([iam/](iam/)), with the trust policy and two inline policies:
 - `lambda-logs`: its own log group `/aws/lambda/order-manager` only;
@@ -468,12 +548,12 @@ Other rules:
 - **No invoke grant to anyone in P1.** Each caller gets `lambda:InvokeFunction` on this ARN, in its own role, in P2a / P2b.
 - **Subscribe its log group to `error-notifier`** (`add-permission` + `put-subscription-filter`, as in the [error-notifier README](../error-notifier/README.md)).
 
-**Redeploy:** rebuild the zip (the nine modules at the zip root since the 2026-12-22 build, LF endings), then `aws lambda update-function-code --function-name order-manager --zip-file fileb://order-manager.zip --region ap-south-1`. Check that the CodeSha256 equals the local zip's, and record it here.
+**Redeploy:** rebuild the zip (the ten modules at the zip root since 2026-12-29, LF endings), then `aws lambda update-function-code --function-name order-manager --zip-file fileb://order-manager.zip --region ap-south-1`. Check that the CodeSha256 equals the local zip's, and record it here.
 
 ## What it does not do
 
-- No order, ever, in paper mode. Its only Dhan calls are the option-paper **data** reads above (with
-  `OPTION_PAPER` on); P5 / P6 orders are parked (Amar 2026-11-28: "we are doing paper trading").
+- **No order is ever sent.** Its only Dhan calls are the option-paper **data** reads above (with `OPTION_PAPER` on). Shadow
+  orders are rows in `algo.order_master`, nothing more; sending comes with its own plan and approval.
 - No limits and no kill switch. The risk manager's decision is the only limit check (Amar 2026-11-22); `algo.risk_control` is read by [`risk-manager`](../risk-manager/README.md) (P2b), never here.
 - It never decides WHETHER a step has a message: the playbook's `message` null = record only. Since the 2026-12-22
   build it writes WHAT the message says (phone.py); until then the text was the playbook's.

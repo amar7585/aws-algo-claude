@@ -37,8 +37,8 @@ THAT playbook holds a trade).
 import datetime
 import decimal
 
-from config import (MAX_TRADES_PER_PLAYBOOK, NO_NEW_TRADE_FROM_CLOSE, OFF_ON_EXPIRY_DAY, RUN_VERSION, SESSION_CLOSE,
-                    TICK_SOURCE, TIME_EXIT_CANDLE)
+from config import (ASK_VERSION, MAX_TRADES_PER_PLAYBOOK, MINUTE_PLAYBOOKS, NO_NEW_TRADE_FROM_CLOSE, OFF_ON_EXPIRY_DAY,
+                    RUN_VERSION, SESSION_CLOSE, TICK_SOURCE, TIME_EXIT_CANDLE)
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 OPEN, WATCHING, CLOSED, REFUSED = "OPEN", "WATCHING", "CLOSED", "REFUSED"
@@ -161,7 +161,7 @@ def holders(positions, known):
     held = sorted({p["playbook"] for p in positions if p["status"] in (OPEN, WATCHING)})
     unknown = [fn for fn in held if fn not in known]
     if unknown:
-        raise RuntimeError(f"open position(s) of {unknown}, not a tick or alert playbook here - no playbook could follow "
+        raise RuntimeError(f"open position(s) of {unknown}, not a tick, alert or minute playbook here - no playbook could follow "
                            f"them, and while they are open no other playbook may run")
     return held
 
@@ -186,7 +186,8 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
         base = {"mode": EXIT_ONLY, "force": None, "why": "; ".join(a["why"])}
     else:
         base = {"mode": ENTRY_EXIT, "force": None, "why": ""}
-    held = holders(positions, list(tick_playbooks) + list(alert_playbooks))
+    # A minute playbook's trade is known here and counted in the limits, but it follows itself, minute by minute.
+    held = holders(positions, list(tick_playbooks) + list(alert_playbooks) + list(MINUTE_PLAYBOOKS))
     playbooks = {}
     newest = a["newest_ts"]
     if source == TICK_SOURCE:
@@ -217,6 +218,30 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
         playbooks[fn]["confidence"] = confidence
         playbooks[fn]["max_lots"] = a["max_lots"]       # run v2 (2026-12-02): None = the lots-by-room rule is off
     return {"version": RUN_VERSION, "kill_switch": False, "assessment": a, "holding": held, "playbooks": playbooks}
+
+
+def answer(ask, playbook, positions, a):
+    """The answer to a MINUTE playbook's question (Amar 2026-12-29), on the same state and limits as every 5-minute run.
+    "entry"   -> allow True only when nothing speaks against a new trade: 15:00, max open, trades a day, the daily loss, the
+                 loss room of one lot, this playbook's own limit if it has one, and no trade of its own open
+    "holding" -> force = the reason it must get out now (TIME EXIT, DAILY LOSS EXIT), or None = keep it"""
+    why = list(a["why"])
+    if ask == "entry":
+        if any(p["playbook"] == playbook and p["status"] in (OPEN, WATCHING) for p in positions):
+            why.append("this playbook already holds a trade")
+        limit = MAX_TRADES_PER_PLAYBOOK.get(playbook)
+        n = sum(p["playbook"] == playbook and p["status"] != REFUSED for p in positions)
+        if limit is not None and n >= limit:
+            why.append(f"max trades per day for this playbook {n}/{limit}")
+        if a["force"] and not why:
+            why.append(a["force"])
+    return {"ask_version": ASK_VERSION, "ask": ask, "playbook": playbook, "allow": ask == "entry" and not why, "force": a["force"],
+            "why": "; ".join(why), "max_lots": a["max_lots"], "open": a["open"], "trades": a["trades"], "option_rupees": a["option_rupees"]}
+
+
+def kill_switch_answer(ask, playbook):
+    return {"ask_version": ASK_VERSION, "ask": ask, "playbook": playbook, "allow": False, "force": KILL_SWITCH_EXIT,
+            "why": "the kill switch is on", "max_lots": 0, "open": None, "trades": None, "option_rupees": None}
 
 
 def kill_switch_closes(positions, bars, playbook_names=None):

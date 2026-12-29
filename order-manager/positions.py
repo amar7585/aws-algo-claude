@@ -32,6 +32,8 @@ entry and a re-entry each set it; T1 and the closes do not change it).
 import decimal
 import re
 
+from config import NAMED_CONTRACT_PLAYBOOKS, OPTION_SEGMENT, STRIKE_STEP
+
 IST_OFFSET_SECONDS = 19800
 
 ENTRY, REJECTED, T1, EXIT, WATCH_ENDED, REENTRY = "ENTRY", "REJECTED", "T1", "EXIT", "WATCH ENDED", "RE-ENTRY"
@@ -82,6 +84,32 @@ def _need(sig, *fields):
         raise ValueError(f"{sig.get('kind')} signal is missing {missing}")
 
 
+def _named_contract(sig):
+    """`option` (2026-12-29): the contract a NAMED_CONTRACT_PLAYBOOKS playbook buys, with its stop IN OPTION PRICE. A wrong or
+    missing one RAISES: falling back to the usual 1 ITM of the next expiry would buy something the playbook never chose."""
+    opt, needs = sig.get("option"), sig["playbook"] in NAMED_CONTRACT_PLAYBOOKS and sig["kind"] in OPENING
+    if opt is None and not needs:
+        return
+    if not needs:
+        raise ValueError(f"`option` is not for a {sig['kind']} of {sig['playbook']}")
+    if not isinstance(opt, dict):
+        raise ValueError(f"{sig['playbook']} must name the option it buys (`option`), got {opt!r}")
+    miss = [f for f in ("option_security_id", "exchange_segment", "trading_symbol", "strike", "option_type", "expiry_ts", "stop",
+                        "jump_from", "jump_to") if not opt.get(f)]
+    if miss:
+        raise ValueError(f"`option` is missing {miss}")
+    if not str(opt["option_security_id"]).isdigit() or opt["exchange_segment"] != OPTION_SEGMENT:
+        raise ValueError(f"`option` is not an {OPTION_SEGMENT} contract: {opt['option_security_id']!r} {opt['exchange_segment']!r}")
+    if opt["option_type"] != ("CE" if sig["direction"] == "long" else "PE"):
+        raise ValueError(f"`option` is a {opt['option_type']} for a {sig['direction']}")
+    if D(opt["strike"]) <= 0 or D(opt["strike"]) % STRIKE_STEP != 0:
+        raise ValueError(f"`option` has strike {opt['strike']!r}")
+    if not isinstance(opt["expiry_ts"], int) or session_of(opt["expiry_ts"]) != opt["expiry_ts"] or opt["expiry_ts"] < sig["session_start"]:
+        raise ValueError(f"`option` expires at {opt['expiry_ts']!r}, not a date from this session on")
+    if any(D(opt[f]) <= 0 for f in ("stop", "jump_from", "jump_to")):
+        raise ValueError("`option` needs positive prices")
+
+
 def validate(sig):
     if not isinstance(sig, dict):
         raise ValueError(f"`signal` must be an object, got {type(sig).__name__}")
@@ -125,6 +153,7 @@ def validate(sig):
         raise ValueError(f"`price` must be positive, got {sig['price']!r}")
     if sig.get("message") is not None and not isinstance(sig["message"], str):
         raise ValueError("`message` must be text or null")
+    _named_contract(sig)
     conf = sig.get("confidence")
     if conf is not None:
         # The risk manager's confidence score (2026-12-01, RECORD ONLY): stored on the opening row, shown in its message.

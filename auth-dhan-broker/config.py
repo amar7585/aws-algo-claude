@@ -87,3 +87,13 @@ MANAGED_SCHEDULES = [
     if name.strip()
 ]
 SCHEDULE_GROUP = os.environ.get("SCHEDULE_GROUP_NAME", "default")
+
+# The order server (server.py, Amar 2026-12-28): the EC2 server that holds the
+# address registered with Dhan. Found by the value of its `purpose` tag; the
+# role's order-server-start policy allows ec2:StartInstances on that tag only.
+ORDER_SERVER_TAG = os.environ.get("ORDER_SERVER_TAG", "dhan-order-gateway")
+# How long a refused start is retried, and how far apart. AWS refused one for
+# about three minutes on 2026-12-28. The handler shortens this when "Invalid
+# TOTP" retries have used up most of the run.
+ORDER_SERVER_START_SECONDS = int(os.environ.get("ORDER_SERVER_START_SECONDS", "300"))
+ORDER_SERVER_RETRY_SECONDS = int(os.environ.get("ORDER_SERVER_RETRY_SECONDS", "20"))

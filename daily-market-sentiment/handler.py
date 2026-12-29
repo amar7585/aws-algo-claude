@@ -29,6 +29,7 @@ Modules:
     pd_levels.py   PDH / PDL without the closing auction, pure (2026-12-20)
     width_profile.py  the normal 5-min width per clock slot, pure
     notify.py      Telegram (and the old 09:35 message)
+    server.py      stops the order server in the evening run (2026-12-28)
     brief.py       the morning brief - every line pure (2026-11-22)
     chain.py       option-chain aggregates, a VERBATIM copy of intraday-fno-poller/chain.py
 
@@ -92,6 +93,7 @@ from notify import format_brief, send_telegram
 from params import read_client_id, read_token_record
 from pd_levels import pre_auction_levels
 from sentiment import build_daily_sentiment
+from server import stop_order_server
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -324,6 +326,9 @@ def evening_run(event, today):
     The evening schedule's run: READS ONLY (decision E2) - no candle, no daily read,
     no width profile is written. EVENING_BRIEF=on sends; unset logs it (shadow).
 
+    Before anything else it stops the order server (server.py, 2026-12-28), so a failed
+    brief cannot leave it on; every message below ends with the line that says it is off.
+
     Same failure rules as the morning brief (Amar, 2026-11-22):
     - a brief with a gap goes out with the gap marked and the gap is LOGGED AT
       ERROR (error-notifier reports it), not raised - a raise would make Lambda's
@@ -334,6 +339,7 @@ def evening_run(event, today):
     started = time.monotonic()
     mode = "live" if EVENING_BRIEF else "shadow"
     sent, client = False, None
+    server_line, server_news = stop_order_server()
     try:
         record = read_token_record()
         client_id = _eguard(read_client_id, record)
@@ -347,6 +353,10 @@ def evening_run(event, today):
             if not bars and not read_day_sentiments(conn, nifty, day_start):
                 logger.info("evening brief: no 5-min candle and no 15-min row stored for %s - no session "
                             "(a holiday), nothing sent", today)
+                if server_news and EVENING_BRIEF:
+                    # a closure the calendar did not have: the server ran, so say that it is off
+                    deliver(event, f"{today:%a %d %b %Y}: no session stored, no brief.\n{server_line}")
+                    sent = True
                 return {"status": "skipped_no_session", "brief": "evening", "date": today.isoformat()}
             try:
                 text, missing, _ = evening_brief(conn, client, nifty, vix, today)
@@ -355,6 +365,7 @@ def evening_run(event, today):
                 text = (f"NIFTY EVENING BRIEF - {today:%a %d %b %Y}: the brief FAILED ({type(exc).__name__}: "
                         f"{str(exc)[:300]}) - error-notifier has the detail.").encode("ascii", "replace").decode()
                 missing = [("BRIEF", f"FAILED: {exc}")]
+            text = phone_lib.with_line(text, server_line)
             if EVENING_BRIEF:
                 deliver(event, text)
                 sent = True
@@ -371,16 +382,17 @@ def evening_run(event, today):
     except Exception as exc:
         if EVENING_BRIEF and not sent:
             try:
-                deliver(event, f"NIFTY EVENING BRIEF - {today:%a %d %b %Y}: the run FAILED "
-                               f"({type(exc).__name__}: {str(exc)[:300]}) - no brief. "
-                               f"error-notifier has the detail.".encode("ascii", "replace").decode())
+                deliver(event, phone_lib.with_line(
+                    f"NIFTY EVENING BRIEF - {today:%a %d %b %Y}: the run FAILED "
+                    f"({type(exc).__name__}: {str(exc)[:300]}) - no brief. "
+                    f"error-notifier has the detail.".encode("ascii", "replace").decode(), server_line))
             except Exception as send_exc:  # noqa: BLE001 - the original error is what matters
                 logger.error("could not send the evening failure line: %s", send_exc)
         raise
     elapsed = time.monotonic() - started
     logger.info("evening brief (%s) done in %.1fs: %d api calls, %d missing", mode, elapsed, client.calls, len(missing))
     return {"status": "success", "brief": "evening", "mode": mode, "date": today.isoformat(),
-            "missing": len(missing), "api_calls": client.calls, "elapsed_seconds": round(elapsed, 2)}
+            "order_server": server_line, "missing": len(missing), "api_calls": client.calls, "elapsed_seconds": round(elapsed, 2)}
 
 
 def lambda_handler(event, context):

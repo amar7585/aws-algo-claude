@@ -7,16 +7,15 @@ master"; "Its own Lambda"). The playbooks decide; every step they take - an entr
 an exit, a re-entry, a stop move, a time exit - is handed here as ONE SIGNAL PER
 SYNCHRONOUS CALL, and this function carries it out:
 
-  * PAPER MODE (now): no order is saved and none is placed. The step updates the one
-    position row in algo.position_master, and the caller's message goes to Telegram.
-  * LIVE MODE (the Dhan phase, P5, its own approval): the same entry point will place
-    the Dhan order. Only then is an order record kept - as trading-algo's OrderManager
-    does for LIVE.
+  * PAPER: no order is saved and none is placed. The step updates the one position row
+    in algo.position_master, and its message goes to Telegram.
+  * LIVE (one playbook, LIVE_PLAYBOOK, since 2026-12-29): the same entry point places the
+    Dhan order. Only then is an order record kept - as trading-algo's OrderManager does.
 
 It is the ONLY writer of algo.position_master and the only sender of trade messages,
 so a message always equals the record.
 
-ONE TRANSACTION PER CALL: lock the row (SELECT ... FOR UPDATE) -> decide (positions.py,
+ONE TRANSACTION PER CALL (paper): lock the row (SELECT ... FOR UPDATE) -> decide (positions.py,
 pure) -> INSERT or UPDATE -> send the message (if the step was applied) -> mark it ->
 COMMIT. A refused send raises and rolls back, so the caller's retry applies and sends
 it again; a repeated step is a `duplicate` (nothing changes, nothing is sent). The
@@ -42,15 +41,29 @@ gets one extra option line. The index record and the contract with the callers a
 unchanged. A STOP MOVE changes no quantity: its one quote (2026-12-24) is only for the open
 P&L in its message, and a failed read leaves that figure out.
 
+REAL ORDERS (Amar 2026-12-29: "no shadow mode make 5 ema live"; LIVE_PLAYBOOK, empty = all paper). With the 5 EMA named
+there, its new trades are real Dhan orders and have no paper trade beside them: live.py carries the step out, dhan-order-sender
+sends it through the order server, and algo.position_master (trade_mode LIVE), algo.option_paper_position (Dhan's own price)
+and algo.order_master hold the record. A real step is NOT one transaction: the order is stored before it is sent, and what
+Dhan did is stored before the message goes out - see live.py. A dry run never sends one.
+
 Modules:
     positions.py  the state machine (pure)
+    live.py       one real step: the order, its fill, the record (2026-12-29)
+    order.py      a real order as data: the id, the price, the row (pure)
+    broker.py     Dhan's side of it: dhan-order-sender for the orders, direct reads for orders and positions
     option.py     the paper option: the contract, the expiry, the arithmetic, the line (pure)
-    db.py         the row lock, the lot size, the insert / update (+ the option row)
+    db.py         the row lock, the lot size, the insert / update (+ the option row, the real orders)
     dhan.py       Dhan data reads: expiry list, option chain, quote
     params.py     the Dhan token and client id (auth-dhan-broker's /algo/dhan/token)
     phone.py      the phone message of every step (pure, 2026-12-21)
     notify.py     Telegram
     config.py     the contract version, the table, the switches
+
+A NAMED CONTRACT (Amar 2026-12-29, the expiry-day gamma blast; config.NAMED_CONTRACT_PLAYBOOKS): that playbook's opening
+signal names the option to buy (the ATM contract expiring today), so no expiry list and no chain is read - one live quote
+prices it. Its stop is an OPTION price, kept in the buy's own fill (`stop`). It is paper only (config.LIVE_ALLOWED does not
+name it). Every other playbook: unchanged.
 """
 
 import datetime
@@ -60,11 +73,12 @@ import time
 from neon_access import connect, ist_datetime, read_neon_connection_string
 
 import db
+import live
 import option as opt
 import phone
 import positions as pos
-from config import (CONTRACT_VERSION, OPTION_DEPTH_ITM, OPTION_PAPER, OPTION_PAPER_FROM, OPTION_SEGMENT, STRIKE_STEP,
-                    TELEGRAM_ENABLED)
+from config import (CONTRACT_VERSION, LIVE_ALLOWED, LIVE_PLAYBOOK, OPTION_DEPTH_ITM, OPTION_PAPER, OPTION_PAPER_FROM,
+                    OPTION_SEGMENT, RUN_MARGIN_SECONDS, STRIKE_STEP, TELEGRAM_ENABLED)
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -83,10 +97,71 @@ def make_dhan():
 QUANTITY_KINDS = opt.OPENING + ("T1",) + opt.CLOSING
 
 
+def option_plan(sig, row, opt_row, lot_size, dhan):
+    """What the option does on this step, read from Dhan and written nowhere: {side, units, contract, option_type, price,
+    chain} or None (nothing to do). `price` is the live one; `chain` the option chain of a buy, None on a sale."""
+    act = opt.action(sig, opt_row, lot_size)
+    if act is None:
+        return None
+    pid = row["position_id"] if row else None
+    side, units = act
+    inst = sig["instrument"]
+    chain = None
+    if side == opt.BUY:
+        if opt_row is not None and int(opt_row["open_units"]) != 0:
+            raise RuntimeError(f"a {sig['kind']} buys the option of position {pid} while {opt_row['open_units']} units are still open")
+        typ, named = opt.option_type(sig["direction"]), sig.get("option")
+        if named is not None:
+            contract = {k: named[k] for k in ("option_security_id", "exchange_segment", "strike", "trading_symbol", "expiry_ts")}
+            contract["option_security_id"] = str(contract["option_security_id"])
+            px = dhan.last_prices(contract["exchange_segment"], [contract["option_security_id"]])[contract["option_security_id"]]
+        else:
+            day = datetime.datetime.fromtimestamp(int(sig["session_start"]), IST).date()
+            key = (str(inst["security_id"]), day)
+            if key not in _EXPIRIES:
+                _EXPIRIES[key] = dhan.expiry_list(inst["security_id"], inst["exchange_segment"])
+            expiry = opt.pick_expiry(_EXPIRIES[key], day)
+            strike = opt.strike_for(sig["price"], sig["direction"], OPTION_DEPTH_ITM, STRIKE_STEP)
+            chain = dhan.option_chain(inst["security_id"], inst["exchange_segment"], expiry.isoformat())
+            sid, px = opt.find_leg(chain, strike, typ)
+            contract = {"option_security_id": sid, "exchange_segment": OPTION_SEGMENT, "strike": strike,
+                        "trading_symbol": opt.symbol(inst["trading_symbol"], expiry, strike, typ), "expiry_ts": opt.expiry_ts(expiry)}
+    else:
+        index_units = pos.balance(row)
+        if sig["kind"] != "T1" and int(opt_row["open_units"]) != int(index_units):
+            raise RuntimeError(f"position {pid}: the option holds {opt_row['open_units']} units, the index {index_units}")
+        contract = {k: opt_row[k] for k in ("option_security_id", "exchange_segment", "strike", "trading_symbol", "expiry_ts")}
+        contract["strike"] = float(contract["strike"])
+        px = dhan.last_prices(contract["exchange_segment"], [contract["option_security_id"]])[str(contract["option_security_id"])]
+        typ = opt_row["option_type"]
+    return {"side": side, "units": units, "contract": contract, "option_type": typ, "price": px, "chain": chain}
+
+
+def option_fill(sig, opt_row, p, lot_size, now, extra=None):
+    """The option row after a fill of plan `p` at p["price"] (paper: the live price; real: Dhan's traded price, with the order
+    number in `extra`): {"op": "insert" | "update", "fields", "line", "answer"}."""
+    side, units, px, contract = p["side"], p["units"], p["price"], p["contract"]
+    named = sig.get("option")
+    if named is not None:       # its stop is an option price: kept with the buy
+        extra = dict(extra or {}, **{k: named[k] for k in ("stop", "jump_from", "jump_to")})
+    fills = list(opt_row["fills"]) if opt_row else []
+    sale = opt.sale_rupees(fills, units, px) if side == opt.SELL else None
+    fills.append({"kind": sig["kind"], "candle_ts": int(sig["candle_ts"]), "read_at": int(now), "side": side, "units": units,
+                  "price": px, "charges": str(opt.charges(px, units, side)), **contract, **(extra or {})})
+    fields = {**contract, **opt.totals(fills), "fills": fills, "updated_at": int(now)}
+    if opt_row is None:
+        fields.update(underlying_security_id=str(sig["instrument"]["security_id"]), option_type=p["option_type"],
+                      depth_itm=OPTION_DEPTH_ITM if named is None else 0, lot_size=int(lot_size), created_at=int(now))
+    answer = {"side": side, "units": units, "price": px, "symbol": contract["trading_symbol"],
+              "sale_rupees": float(sale) if sale is not None else None, "open_units": fields["open_units"]}
+    return {"op": "insert" if opt_row is None else "update", "fields": fields,
+            "line": opt.line(side, contract["trading_symbol"], units, px, sale), "answer": answer}
+
+
 def option_step(cursor, sig, row, lot_size, now, dhan):
     """
     The paper option's side of an APPLIED index step (Amar 2026-11-28): reads Dhan, writes nothing.
-    Returns {"op": "insert" | "update", "fields", "line", "answer"} or None (nothing for the option to do).
+    Returns option_fill()'s answer or None (nothing for the option to do).
     RAISES on anything inconsistent or on any Dhan failure - the caller rolls the whole step back (O4: retry).
     """
     pid = row["position_id"] if row else None
@@ -96,45 +171,8 @@ def option_step(cursor, sig, row, lot_size, now, dhan):
             logger.info("position %s was entered before OPTION_PAPER_FROM (%s) - it has no option to follow", pid, OPTION_PAPER_FROM)
             return None
         raise RuntimeError(f"position {pid} has no option row although it was entered after the cut-over - its option entry was lost")
-    act = opt.action(sig, opt_row, lot_size)
-    if act is None:
-        return None
-    side, units = act
-    inst = sig["instrument"]
-    if side == opt.BUY:
-        if opt_row is not None and int(opt_row["open_units"]) != 0:
-            raise RuntimeError(f"a {sig['kind']} buys the option of position {pid} while {opt_row['open_units']} units are still open")
-        day = datetime.datetime.fromtimestamp(int(sig["session_start"]), IST).date()
-        key = (str(inst["security_id"]), day)
-        if key not in _EXPIRIES:
-            _EXPIRIES[key] = dhan.expiry_list(inst["security_id"], inst["exchange_segment"])
-        expiry = opt.pick_expiry(_EXPIRIES[key], day)
-        typ = opt.option_type(sig["direction"])
-        strike = opt.strike_for(sig["price"], sig["direction"], OPTION_DEPTH_ITM, STRIKE_STEP)
-        chain = dhan.option_chain(inst["security_id"], inst["exchange_segment"], expiry.isoformat())
-        sid, px = opt.find_leg(chain, strike, typ)
-        contract = {"option_security_id": sid, "exchange_segment": OPTION_SEGMENT, "strike": strike,
-                    "trading_symbol": opt.symbol(inst["trading_symbol"], expiry, strike, typ), "expiry_ts": opt.expiry_ts(expiry)}
-    else:
-        index_units = pos.balance(row)
-        if sig["kind"] != "T1" and int(opt_row["open_units"]) != int(index_units):
-            raise RuntimeError(f"position {pid}: the option holds {opt_row['open_units']} units, the index {index_units}")
-        contract = {k: opt_row[k] for k in ("option_security_id", "exchange_segment", "strike", "trading_symbol", "expiry_ts")}
-        contract["strike"] = float(contract["strike"])
-        px = dhan.last_prices(contract["exchange_segment"], [contract["option_security_id"]])[str(contract["option_security_id"])]
-        typ = opt_row["option_type"]
-    fills = list(opt_row["fills"]) if opt_row else []
-    sale = opt.sale_rupees(fills, units, px) if side == opt.SELL else None
-    fills.append({"kind": sig["kind"], "candle_ts": int(sig["candle_ts"]), "read_at": int(now), "side": side, "units": units,
-                  "price": px, "charges": str(opt.charges(px, units, side)), **contract})
-    fields = {**contract, **opt.totals(fills), "fills": fills, "updated_at": int(now)}
-    if opt_row is None:
-        fields.update(underlying_security_id=str(inst["security_id"]), option_type=typ, depth_itm=OPTION_DEPTH_ITM,
-                      lot_size=int(lot_size), created_at=int(now))
-    answer = {"side": side, "units": units, "price": px, "symbol": contract["trading_symbol"],
-              "sale_rupees": float(sale) if sale is not None else None, "open_units": fields["open_units"]}
-    return {"op": "insert" if opt_row is None else "update", "fields": fields,
-            "line": opt.line(side, contract["trading_symbol"], units, px, sale), "answer": answer}
+    p = option_plan(sig, row, opt_row, lot_size, dhan)
+    return None if p is None else option_fill(sig, opt_row, p, lot_size, now)
 
 
 def stop_move_money(cursor, pid, dhan_factory):
@@ -177,6 +215,47 @@ def phone_message(cursor, sig, row, d, o, pid, option_paper, fallback, dhan_fact
         return fallback
 
 
+def is_live(cursor, sig, row, live_playbook):
+    """Is this step a REAL one? A stored position says so itself (the switch does not matter any more); a new trade when
+    LIVE_PLAYBOOK names its playbook, or when an earlier run already stored a real order for it."""
+    if row is not None:
+        return row.get("trade_mode") == "LIVE"
+    if sig["kind"] != pos.ENTRY or sig["playbook"] not in LIVE_ALLOWED:
+        return False
+    return sig["playbook"] == live_playbook or bool(db.live_orders(cursor, sig["playbook"], sig["entry_ts"], pos.position_type(sig)))
+
+
+def make_broker():
+    from broker import Broker
+    from params import read_client_id, read_token_record
+    record = read_token_record()
+    return Broker(record["access_token"], read_client_id(record))
+
+
+def run_live(conn, sig, row, send, dhan_factory, broker_factory, deadline, **clocks):
+    """One real step (live.py). Its phone message is phone.py's, as on paper."""
+    def message(cursor, s, before, d, f, pid):
+        return phone_message(cursor, s, before, d, f, pid, True, f"REAL TRADE\n{sig.get('message') or sig['kind']}", dhan_factory)
+
+    def answer(s, before, d, pid, f, sent, lot_from):
+        return dict(result_of(s, before, d, pid, sent, False, lot_from), option=f["answer"] if f else None, live=True)
+
+    return live.Trade(conn, sig, send, dhan_factory, broker_factory(), deadline, option_plan, option_fill, message, answer,
+                      **clocks).run(row)
+
+
+def result_of(sig, row, d, pid, sent, dry_run, lot_from):
+    """The answer to the caller."""
+    state = pos.after(row, d)
+    bal = pos.balance(state) if state.get("position_type") else 0
+    lot = int(state["lot_size"]) if state.get("lot_size") else None
+    return db.plain({
+        "result": d.result, "kind": sig["kind"], "why": d.why, "position_id": pid, "status": state.get("status"),
+        "balance_units": bal, "lots_open": (bal / lot) if lot else None, "lot_size": lot, "lot_size_from": lot_from,
+        "realized_profit": state.get("realized_profit"), "sent": sent, "dry_run": dry_run,
+    })
+
+
 def read_event(event):
     if not isinstance(event, dict):
         raise ValueError(f"expected the order-manager payload object, got {type(event).__name__}")
@@ -191,13 +270,20 @@ def read_event(event):
 
 
 def apply(conn, sig, dry_run, now, send, telegram_enabled=TELEGRAM_ENABLED, option_paper=OPTION_PAPER,
-          dhan_factory=make_dhan):
-    """One signal, one transaction. Returns the answer; raises on anything inconsistent."""
+          dhan_factory=make_dhan, live_playbook=LIVE_PLAYBOOK, broker_factory=make_broker, deadline=None):
+    """One signal, one transaction. Returns the answer; raises on anything inconsistent. A step of a REAL trade goes to
+    live.py instead - never in a dry run, which stays on paper and is rolled back."""
+    if sig.get("option") is not None and not option_paper:
+        raise RuntimeError(f"{sig['playbook']} trades an option by name, but OPTION_PAPER is off - nothing would be bought")
     dhan = None
     for attempt in (1, 2):
         cursor = conn.cursor()
         try:
             row = db.lock_position(cursor, pos.key(sig))
+            if not dry_run and is_live(cursor, sig, row, live_playbook):
+                conn.rollback()         # the lock is not held while Dhan answers; live.py has its own guards
+                return run_live(conn, sig, row, send, dhan_factory, broker_factory,
+                                time.monotonic() + 40 if deadline is None else deadline)
             lot_size, lot_from = None, None
             if row is None and sig["kind"] in pos.OPENING:
                 lot_size, lot_from = db.near_month_lot_size(cursor, sig["instrument"]["trading_symbol"], sig["session_start"])
@@ -254,14 +340,7 @@ def apply(conn, sig, dry_run, now, send, telegram_enabled=TELEGRAM_ENABLED, opti
                 conn.rollback()
             else:
                 conn.commit()
-            state = pos.after(row, d)
-            bal = pos.balance(state) if state.get("position_type") else 0
-            lot = int(state["lot_size"]) if state.get("lot_size") else None
-            out = db.plain({
-                "result": d.result, "kind": sig["kind"], "why": d.why, "position_id": pid, "status": state.get("status"),
-                "balance_units": bal, "lots_open": (bal / lot) if lot else None, "lot_size": lot, "lot_size_from": lot_from,
-                "realized_profit": state.get("realized_profit"), "sent": sent, "dry_run": dry_run,
-            })
+            out = result_of(sig, row, d, pid, sent, dry_run, lot_from)
             if option_paper:            # off = the answer exactly as before
                 out["option"] = o["answer"] if o else None
             return out
@@ -308,13 +387,15 @@ def drop():
             pass
 
 
-def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
+def lambda_handler(event, context):
     started = time.monotonic()
+    left = getattr(context, "get_remaining_time_in_millis", None)
+    deadline = started + (left() / 1000 if left else 40) - RUN_MARGIN_SECONDS
     sig, dry_run = read_event(event)
     conn, reused = connection()
     try:
         from notify import send_telegram
-        out = apply(conn, sig, dry_run, int(time.time()), send_telegram)
+        out = apply(conn, sig, dry_run, int(time.time()), send_telegram, deadline=deadline)
     except Exception:
         drop()   # the connection's state is unknown after a failure - the next call reconnects
         raise
@@ -324,5 +405,5 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
                 ist_datetime(sig["entry_ts"]).strftime("%Y-%m-%d %H:%M"), ist_datetime(sig["candle_ts"]).strftime("%H:%M"),
                 out["result"], out["why"], out["position_id"], out["status"], out["balance_units"],
                 f"; option {o['side']} {o['symbol']} x{o['units']} @ {o['price']:.2f} ({o['open_units']} open)" if o else "",
-                " DRY RUN, rolled back" if dry_run else "", time.monotonic() - started, "reused" if reused else "new")
+                " DRY RUN, rolled back" if dry_run else " REAL ORDER" if out.get("live") else "", time.monotonic() - started, "reused" if reused else "new")
     return out

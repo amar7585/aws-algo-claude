@@ -1,5 +1,6 @@
 """
-Neon access for order-manager - the reads and the writes of algo.position_master.
+Neon access for order-manager - the reads and the writes of algo.position_master, algo.option_paper_position and
+algo.order_master (the real Dhan orders, 2026-12-29).
 
 Target: project "AI Trader APP" (nameless-mountain-15353651), database Algo, schema
 algo. That is the only database this function touches - a second Neon project carries
@@ -7,16 +8,16 @@ an `algo` schema with the same table names and incompatible column types, so the
 connection string comes only from /algo/neon/connection.
 
 pg8000's DB-API layer uses `format` paramstyle (%s placeholders), autocommit off: the
-handler owns the transaction (lock -> decide -> write -> send -> commit). Nothing here
-commits.
+handler owns the transaction (lock -> decide -> write -> send -> commit; a real trade: live.py).
+Nothing here commits.
 """
 
 import datetime
 import decimal
 import json
 
-from config import (INSTRUMENT_TABLE, LOT_SIZE_EXCHANGE_SEGMENT, LOT_SIZE_INSTRUMENT_TYPE, OPTION_TABLE, POSITION_TABLE,
-                    UNIQUE_CONSTRAINT)
+from config import (INSTRUMENT_TABLE, LOT_SIZE_EXCHANGE_SEGMENT, LOT_SIZE_INSTRUMENT_TYPE, OPTION_TABLE, ORDER_TABLE,
+                    POSITION_TABLE, UNIQUE_CONSTRAINT)
 
 KEY_COLUMNS = ("security_id", "instrument_type", "playbook", "entry_ts", "position_type")
 INSERT_COLUMNS = (
@@ -177,3 +178,57 @@ def update_option(cursor, position_id, fields, table=OPTION_TABLE):
         f"WHERE position_id = %s", _values(ordered) + [int(position_id)])
     if cursor.rowcount != 1:
         raise RuntimeError(f"option update of position {position_id} affected {cursor.rowcount} rows, expected 1")
+
+
+# ---- the real orders (2026-12-29): algo.order_master, one row per Dhan order, stored BEFORE it is sent --------------
+ORDER_COLUMNS = (
+    "mode", "correlation_id", "position_id", "playbook", "kind", "session_start", "entry_ts", "position_type", "candle_ts",
+    "attempt", "side", "option_security_id", "exchange_segment", "trading_symbol", "product_type", "order_type", "validity",
+    "quantity", "limit_price", "last_price", "bid", "ask", "request", "detail", "status", "lease_until", "created_at",
+    "updated_at",
+)
+ORDER_JSON = ("request", "detail")
+ORDER_RESULTS = ("broker_order_id", "filled_qty", "avg_price", "error", "sent_at", "filled_at", "done_at")
+ORDER_UPDATABLE = frozenset(ORDER_RESULTS + ("position_id", "status", "limit_price", "lease_until", "updated_at"))
+
+
+def insert_order(cursor, fields, table=ORDER_TABLE):
+    """One order row -> its order_id. A second BUY of the trade, or a second unfinished SALE, breaks a unique index and
+    RAISES: that is what makes a double order impossible, whatever the code above does."""
+    if sorted(fields) != sorted(ORDER_COLUMNS):
+        raise RuntimeError(f"order insert has the wrong columns: {sorted(set(fields) ^ set(ORDER_COLUMNS))}")
+    cursor.execute(
+        f"INSERT INTO {table} ({', '.join(ORDER_COLUMNS)}) VALUES "
+        f"({', '.join('%s::jsonb' if c in ORDER_JSON else '%s' for c in ORDER_COLUMNS)}) RETURNING order_id",
+        [json.dumps(fields[c]) if c in ORDER_JSON else fields[c] for c in ORDER_COLUMNS])
+    fields.update(dict.fromkeys(ORDER_RESULTS))
+    return int(cursor.fetchall()[0][0])
+
+
+def update_order(cursor, order_id, fields, table=ORDER_TABLE):
+    bad = sorted(set(fields) - ORDER_UPDATABLE)
+    if bad:
+        raise RuntimeError(f"order update tries to set {bad} - not updatable")
+    cols = sorted(fields)
+    cursor.execute(f"UPDATE {table} SET {', '.join(f'{c} = %s' for c in cols)} WHERE order_id = %s",
+                   [fields[c] for c in cols] + [int(order_id)])
+    if cursor.rowcount != 1:
+        raise RuntimeError(f"update of order {order_id} affected {cursor.rowcount} rows, expected 1")
+
+
+def take_order(cursor, order_id, now, lease_until, table=ORDER_TABLE):
+    """Take over an unfinished order whose last run is over. False when another run still works it."""
+    cursor.execute(f"UPDATE {table} SET lease_until = %s, updated_at = %s WHERE order_id = %s AND done_at IS NULL "
+                   f"AND lease_until <= %s", [int(lease_until), int(now), int(order_id), int(now)])
+    return cursor.rowcount == 1
+
+
+def live_orders(cursor, playbook, entry_ts, position_type, table=ORDER_TABLE):
+    """Every real order of one trade, oldest first."""
+    cursor.execute(f"SELECT order_id, {', '.join(ORDER_COLUMNS + ORDER_RESULTS)} FROM {table} WHERE playbook = %s "
+                   f"AND entry_ts = %s AND position_type = %s ORDER BY order_id", [playbook, int(entry_ts), position_type])
+    rows = _rows(cursor)
+    for r in rows:
+        for c in ORDER_JSON:
+            r[c] = json.loads(r[c]) if isinstance(r[c], (bytes, str)) else r[c]
+    return rows

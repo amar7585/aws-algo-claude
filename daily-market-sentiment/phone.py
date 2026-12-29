@@ -206,6 +206,16 @@ def _message(which, top, ladder, after, sections, x):
     return m
 
 
+def with_line(message, line):
+    """`message` with one more line at its end: a Message keeps its HTML, a plain str stays plain; no line = unchanged."""
+    if not line:
+        return message
+    m = Message(f"{message}\n\n{line}")
+    if getattr(message, "html", ""):
+        m.html = f"{message.html}\n\n<b>{html.escape(line, quote=False)}</b>"
+    return m
+
+
 # ---- 09:35 ----------------------------------------------------------------------------------------------------------
 def morning(x, text):
     today = x["today"]
@@ -410,8 +420,10 @@ def evening(x, text):
             nets = []
             rows = []
             for r in sorted(trades, key=lambda r: int(r["entry_ts"])):
-                hm = twelve(x["ist_hm"](int(r["entry_ts"]) + 300))[:-3]      # the entry candle's close, 1:35 (no AM / PM)
-                who = f"{hm} {NAMES.get(r['playbook'], r['playbook'])} {r['position_type'].lower()}"
+                gamma = r["playbook"] == "strategy-gamma-blast"          # its entry is a minute, and it buys a call or a put
+                hm = twelve(x["ist_hm"](int(r["entry_ts"]) + (0 if gamma else 300)))[:-3]   # the entry candle's close, 1:35 (no AM / PM)
+                who = (f"{hm} Expiry {'call' if r['position_type'] == 'LONG' else 'put'}" if gamma else
+                       f"{hm} {NAMES.get(r['playbook'], r['playbook'])} {r['position_type'].lower()}")
                 if r.get("realized_rupees") is not None and int(r.get("open_units") or 0) == 0:
                     net = float(r["realized_rupees"]) - float(r["charges_est"])
                     nets.append(net)

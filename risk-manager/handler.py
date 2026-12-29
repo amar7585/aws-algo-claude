@@ -35,6 +35,12 @@ option rows (algo.option_paper_position, written by order-manager) and, while an
 batched Dhan quote (a data read - no order, no static IP) to mark them live; a quote failure raises, so that
 tick invokes no playbook (the next tick catches up).
 
+A MINUTE PLAYBOOK ASKS (Amar 2026-12-29, the expiry-day gamma blast): it runs every minute on its own clock, so it is not
+in the 5-minute chain. Before a buy, and every minute while it holds, it calls this function SYNCHRONOUSLY with
+{"source": "minute-playbook", "ask": "entry" | "holding", ...} and gets the answer back (rules.answer): the same kill
+switch, control row, positions, daily loss and hard rules, judged at that minute. Nothing is invoked and nothing is closed
+here for a question; the playbook sells its own trade through order-manager. No answer = it does not buy.
+
 Modules:
     rules.py     the decision (pure)
     db.py        the reads (control, positions, holidays, the paper options)
@@ -55,8 +61,8 @@ import confidence
 import db
 import ordermgr
 import rules
-from config import (ALERT_PLAYBOOKS, ALERT_SOURCE, INVOCATION_TYPE, MAX_PAYLOAD_BYTES, OFF_ON_EXPIRY_DAY,
-                    STRATEGY_MANAGER_FUNCTION, TICK_PLAYBOOKS, TICK_SOURCE)
+from config import (ALERT_PLAYBOOKS, ALERT_SOURCE, ASK_VERSION, INVOCATION_TYPE, MAX_ASK_AGE_SECONDS, MAX_PAYLOAD_BYTES,
+                    MINUTE_PLAYBOOKS, MINUTE_SOURCE, OFF_ON_EXPIRY_DAY, STRATEGY_MANAGER_FUNCTION, TICK_PLAYBOOKS, TICK_SOURCE)
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -141,7 +147,60 @@ def decide(event, now, conn, send=None, dhan_factory=make_dhan):
     return summary, payload, []
 
 
+def read_ask(event, now):
+    """A minute playbook's question. Anything missing, unknown or old RAISES: the playbook then gets no answer and does not buy."""
+    if event.get("ask_version") != ASK_VERSION:
+        raise ValueError(f"ask_version {event.get('ask_version')!r} but this function is written against v{ASK_VERSION}")
+    if event.get("playbook") not in MINUTE_PLAYBOOKS:
+        raise ValueError(f"{event.get('playbook')!r} is not a minute playbook here ({MINUTE_PLAYBOOKS})")
+    if event.get("ask") not in ("entry", "holding"):
+        raise ValueError(f"unknown question {event.get('ask')!r}")
+    inst, minute, price = event.get("instrument"), event.get("minute_ts"), event.get("index_price")
+    if not isinstance(inst, dict) or not inst.get("security_id") or not inst.get("instrument_type"):
+        raise ValueError("the question carries no usable `instrument`")
+    if not isinstance(minute, int) or isinstance(minute, bool) or not price or float(price) <= 0:
+        raise ValueError(f"the question needs minute_ts and index_price, got {minute!r} and {price!r}")
+    if abs(now - minute) > MAX_ASK_AGE_SECONDS:
+        raise ValueError(f"the question is about a minute {now - minute} s away - refused")
+    session_start = ist_midnight_epoch(ist_datetime(minute).date())
+    if event.get("session_start") != session_start:
+        raise ValueError(f"session_start {event.get('session_start')!r} is not IST midnight of minute_ts {minute}")
+    return event["ask"], event["playbook"], inst, session_start, minute, float(price)
+
+
+def decide_ask(event, now, conn, dhan_factory=make_dhan):
+    """The answer on an open connection: the same reads and rules.assess as a 5-minute run, at the minute asked about."""
+    ask, playbook, inst, session_start, minute, price = read_ask(event, now)
+    control = db.read_control(conn, now)
+    if rules.kill_switch_on(control, rules.previous_session_close(session_start, db.read_holidays(conn))):
+        return rules.kill_switch_answer(ask, playbook)
+    positions = db.read_positions(conn, inst, session_start)
+    options = db.read_options(conn, [p["position_id"] for p in positions if p["status"] != rules.REFUSED])
+    # A 5-minute candle is named by its START and judged at its close, so the state AT this minute is that of a candle
+    # that started five minutes earlier: 15:00 stops new trades and 15:15 is the time exit, exactly.
+    bars = [{"ts": minute - 300, "close": price}]
+    return rules.answer(ask, playbook, positions, rules.assess(positions, bars, control, options, option_marks(options, dhan_factory)))
+
+
+def answer_ask(event):
+    started = time.monotonic()
+    conn = connect(read_neon_connection_string())
+    try:
+        out = decide_ask(event, int(time.time()), conn)
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+    logger.info("QUESTION %s from %s at %s: allow %s, force %s, why %s in %.2fs", out["ask"], out["playbook"],
+                ist_datetime(event["minute_ts"]).strftime("%Y-%m-%d %H:%M"), out["allow"], out["force"], out["why"] or "-",
+                time.monotonic() - started)
+    return out
+
+
 def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
+    if isinstance(event, dict) and event.get("source") == MINUTE_SOURCE:
+        return answer_ask(event)
     started = time.monotonic()
     now = int(time.time())
     conn = connect(read_neon_connection_string())
