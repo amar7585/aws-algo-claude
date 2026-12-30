@@ -13,7 +13,7 @@ refresh failure should raise its own alarm rather than fail a session.
 
 1. Skips a weekend. Only reachable by hand — the cron is `MON-FRI`.
 2. Asks `algo.trading_holiday` whether today is a closure.
-3. **On a holiday** — disables all eleven session schedules
+3. **On a holiday** — disables all fourteen session schedules
    (`daily-market-sentiment-daily`, `intraday-data-loader-session`,
    `intraday-data-loader-close`, `intraday-data-loader-open`,
    `intraday-fno-poller-session`, `intraday-fno-poller-close`,
@@ -23,7 +23,7 @@ refresh failure should raise its own alarm rather than fail a session.
 4. **Otherwise** — generates a TOTP code from the stored authenticator seed,
    calls `POST /app/generateAccessToken` with client id + PIN + that code,
    reads the expiry out of the returned JWT's `exp` claim, writes token and
-   expiry to `/algo/dhan/token`, and **then** enables those eleven schedules.
+   expiry to `/algo/dhan/token`, and **then** enables those fourteen schedules.
 5. **Last** — starts the order server and waits until EC2 says it is running
    ([below](#the-order-server-2026-12-28)).
 
@@ -50,13 +50,13 @@ the system trading, which costs a few no-op invocations, instead of making it go
 quiet, which nothing here can detect. See
 [trading-calendar](../trading-calendar/README.md).
 
-### The eleven schedules, and the one that is never touched
+### The fourteen schedules, and the one that is never touched
 
 `MANAGED_SCHEDULE_NAMES` must never list **this function's own schedule**. It is
 the heartbeat that makes the decision, so a run that switched it off could never
 switch it back on, and the system would stay dark until someone noticed by hand.
 
-It lists eleven: `daily-market-sentiment-daily`, **all three** of the loader's
+It lists fourteen: `daily-market-sentiment-daily`, **all three** of the loader's
 rules (`intraday-data-loader-session`, `intraday-data-loader-close`,
 `intraday-data-loader-open`), **all three** of
 [`intraday-fno-poller`](../intraday-fno-poller/README.md)'s
@@ -65,7 +65,10 @@ rules (`intraday-data-loader-session`, `intraday-data-loader-close`,
 [`daily-market-sentiment`](../daily-market-sentiment/README.md)'s evening brief,
 `daily-market-sentiment-evening` (15:45, added 2026-11-23), and all three of
 [`strategy-gamma-blast`](../strategy-gamma-blast/README.md)'s
-(`strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close`, added 2026-12-29, last). Any one left out
+(`strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close`, added 2026-12-29), and all three of
+[`intraday-market-sentiment`](../intraday-market-sentiment/README.md)'s
+(`intraday-market-sentiment-open`, `intraday-market-sentiment-session`,
+`intraday-market-sentiment-close`, added 2026-12-30, last). Any one left out
 keeps firing on a holiday.
 
 **The evening brief's schedule was the same gap again.** It was created on
@@ -146,7 +149,8 @@ saw — one line per managed schedule. Three then; since 2026-10-02 there were
 four, with `intraday-data-loader-open` last; since 2026-10-16 seven, with the
 three `intraday-fno-poller-*` rules last; since 2026-11-23 eight, with
 `daily-market-sentiment-evening` last; since 2026-12-29 eleven, with the three
-`strategy-gamma-blast-*` last.
+`strategy-gamma-blast-*` last; since 2026-12-30 fourteen, with the three
+`intraday-market-sentiment-*` last.
 
 Most rows have no name, and the notice says `unnamed holiday` rather than
 guessing — see [trading-calendar](../trading-calendar/README.md).
@@ -403,7 +407,7 @@ claim cannot be read, the function raises rather than storing a guessed expiry.
 | `HTTP_TIMEOUT_SECONDS` | no | `30` |
 | `TOTP_RETRIES` | no | `2` — retries after an `Invalid TOTP`; more do not fit Lambda's 15-minute cap at the default delay |
 | `TOTP_RETRY_DELAY_SECONDS` | no | `300` |
-| `MANAGED_SCHEDULE_NAMES` | no | `daily-market-sentiment-daily,intraday-data-loader-session,intraday-data-loader-close,intraday-data-loader-open,intraday-fno-poller-session,intraday-fno-poller-close,intraday-fno-poller-open` (the code default, seven) — **the deployed value sets eleven** since 2026-12-29: these seven, `daily-market-sentiment-evening` (2026-11-23), then `strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close`; each also needs its ARN in the IAM policy, and a new target role needs `iam:PassRole` |
+| `MANAGED_SCHEDULE_NAMES` | no | `daily-market-sentiment-daily,intraday-data-loader-session,intraday-data-loader-close,intraday-data-loader-open,intraday-fno-poller-session,intraday-fno-poller-close,intraday-fno-poller-open` (the code default, seven) — **the deployed value sets fourteen** since 2026-12-30: these seven, `daily-market-sentiment-evening` (2026-11-23), then `strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close` (2026-12-29), `intraday-market-sentiment-open`, `intraday-market-sentiment-session`, `intraday-market-sentiment-close` (2026-12-30); each also needs its ARN in the IAM policy, and a new target role needs `iam:PassRole` |
 | `SCHEDULE_GROUP_NAME` | no | `default` |
 | `NEXT_SESSION_HORIZON_DAYS` | no | `10` |
 
@@ -443,7 +447,7 @@ least loud.
 this function on the grounds that it only writes. Reading the holiday calendar
 means reading the Neon connection string, so both return.
 
-**Scope to the managed schedule ARNs — all eleven, one per name in
+**Scope to the managed schedule ARNs — all fourteen, one per name in
 `MANAGED_SCHEDULE_NAMES` — and widen this function's own policy** — never
 attach a role built for another function. Both console-generated roles in this
 project are scoped to a single resource and fail *silently* when borrowed: a

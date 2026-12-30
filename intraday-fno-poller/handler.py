@@ -11,9 +11,9 @@ five-minute close since 2026-12-30 (the first three runs and 15:31: in the minut
 after it; none at 15:26 - see config.py). It is invoked by nothing. As its
 LAST step it hands the committed tick to pattern-recorder (v2.1, plan v3), which
 runs the v2 patterns on the 5-min clock - recorder.py, behind
-PATTERN_RECORDER_FUNCTION_NAME (unset = off). The 15-minute chain (loader ->
-intraday-market-sentiment -> market-classifier -> pattern-detector) is
-untouched. Dhan serves only a LIVE option chain, so a five-minute reading not
+PATTERN_RECORDER_FUNCTION_NAME (unset = off). At a quarter hour it first waits
+for that quarter hour's sentiment row (since 2026-12-30: sentiment, playbooks,
+candle loader). Dhan serves only a LIVE option chain, so a five-minute reading not
 taken is gone for good.
 
 It does not classify, score, read the daily read, or compute SMA/RSI, breadth or
@@ -64,10 +64,13 @@ from config import (
     NIFTY_INSTRUMENT_TYPE,
     NIFTY_SECURITY_ID,
     RAW_STRIKES_PER_SIDE,
+    SENTIMENT_EVERY_SECONDS,
+    SENTIMENT_LOOK_SECONDS,
+    SENTIMENT_WAIT_SECONDS,
     START_AFTER_CLOSE_SECONDS,
     TIMER_LEAD_SECONDS,
 )
-from db import previous_tick, resolve_by_symbol, resolve_instrument, write_snapshot
+from db import previous_tick, resolve_by_symbol, resolve_instrument, sentiment_saved, write_snapshot
 from dhan import DhanClient, require_oi, session_candles, to_candles
 from params import read_client_id, read_token_record
 from recorder import invoke_recorder
@@ -118,6 +121,21 @@ def wait_for_close(event, clock=time.time, sleep=time.sleep):
     if left > 0:
         sleep(left)
     return mark
+
+
+def wait_for_sentiment(conn, instrument, mark, clock=time.time, sleep=time.sleep):
+    """
+    At a quarter hour, wait until its 15-minute row is saved. False = it did not
+    come in time; the run goes on with the last saved one.
+    """
+    while not sentiment_saved(conn, instrument["security_id"], instrument["instrument_type"], mark):
+        if clock() >= mark + SENTIMENT_WAIT_SECONDS:
+            logger.error("no sentiment row for %s after %d s - the playbooks run on the last saved one",
+                         ist_datetime(mark).strftime("%H:%M"), SENTIMENT_WAIT_SECONDS)
+            return False
+        sleep(SENTIMENT_LOOK_SECONDS)
+    logger.info("sentiment row for %s is there %d s after the close", ist_datetime(mark).strftime("%H:%M"), clock() - mark)
+    return True
 
 
 def with_new_bar(client, instrument, day, bars, mark):
@@ -235,6 +253,13 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
     conn = connect(read_neon_connection_string())
     try:
         index = resolve_instrument(conn, NIFTY_SECURITY_ID, NIFTY_INSTRUMENT_TYPE)
+
+        # ---- the sentiment first, at a quarter hour ------------------------
+        # The clock is read again after the wait: the stored run clock then shows
+        # this tick taken after that row, and pattern-recorder reads the row.
+        if mark is not None and mark % SENTIMENT_EVERY_SECONDS == 0:
+            wait_for_sentiment(conn, index, mark)
+            now = datetime.datetime.now(IST)
 
         # ---- the index sets the clock for everything else -----------------
         index_bars = fetch_session(client, index, today)

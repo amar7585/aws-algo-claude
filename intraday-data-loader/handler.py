@@ -4,12 +4,10 @@ Intraday Data Loader - AWS Lambda function
 Keeps algo.candle_5min, algo.candle_15min and algo.candle_1hr current for
 NIFTY and the current-month NIFTY future.
 
-THE ONLY CRON IN THE INTRADAY PLANE. Runs every 15 minutes from 09:45 to
-15:30 IST on weekdays, plus one closing sweep at 15:35 - 25 invocations a
-trading day. When its candles are committed it invokes
-intraday-market-sentiment, which chains to market-classifier, pattern-detector
-and then strategy-manager: one schedule drives the whole chain rather than each
-function guessing how long the step before it takes. See dispatch.py.
+LAST AT EVERY QUARTER HOUR (Amar 2026-12-30: sentiment, then the playbooks, then
+this). Its timers fire in the minute after 10:00, 10:15 ... 15:15 (two minutes
+after 09:45 and 15:30), plus one closing sweep after 15:35 - 25 runs a trading
+day. It invokes nothing: no playbook reads today's candles from the tables.
 
 EVERY-15 DOES NOT THIN THE SERIES. The fetch window runs from midnight of the
 newest stored day, not a single bar, so a run at 10:15 re-collects every bucket
@@ -43,7 +41,6 @@ Modules:
                 secrets.py at the zip root shadows the stdlib one)
     dhan.py     charts + expiry client, and the measured facts about them
     db.py       Neon access and the upsert
-    dispatch.py handing the session on to intraday-market-sentiment
 
 Epoch/IST handling, the Neon connection and the shared connection-string read
 come from the neon-access layer.
@@ -71,7 +68,6 @@ from config import (
     SESSION_START,
 )
 from db import latest_candle_ts, resolve_by_symbol, resolve_instrument, upsert_candles
-from dispatch import dispatch_session
 from dhan import DhanClient, session_candles, to_candles
 from params import read_client_id, read_token_record
 
@@ -91,17 +87,16 @@ def intervals_due(run_time):
     """
     Which intervals this run should fetch. See the module docstring.
 
-    Off-grid runs - a manual invocation at 10:07, say - fall back to the
-    smallest interval rather than doing nothing, so an ad-hoc call is still
-    useful.
+    A run belongs to the 5-minute mark it follows: the 10:01 run is 10:00's. So
+    a manual invocation at 10:07 still fetches the smallest interval.
     """
     if run_time >= CLOSING_SWEEP:
         return sorted(INTERVAL_TABLES)
     offset = _minutes(run_time) - _minutes(SESSION_START)
     if offset < 0:
         return []
-    due = sorted(i for i in INTERVAL_TABLES if offset % i == 0)
-    return due or [min(INTERVAL_TABLES)]
+    offset -= offset % min(INTERVAL_TABLES)
+    return sorted(i for i in INTERVAL_TABLES if offset % i == 0)
 
 
 def fetch_window(last_ts, now, cold_start_days):
@@ -306,28 +301,18 @@ def lambda_handler(event, context):
             )
 
         elapsed = time.monotonic() - started
-        summary = {
-            "date": today.isoformat(),
-            "time": now.strftime("%H:%M"),
-            "intervals": intervals,
-            "rows_written": sum(written.values()),
-        }
         logger.info(
             "done in %.1fs: intervals %s, %d rows",
             elapsed, intervals, sum(written.values()),
         )
 
-        # Committed, so the chain can start. Invoked last and never before the
-        # writes: the upsert makes a retry rewrite identical rows, whereas
-        # dispatching first could hand the snapshot a session whose candles
-        # were never stored. A failure here raises with the rows already safe.
-        dispatched = dispatch_session(summary)
-
         return {
             "status": "success",
-            **summary,
+            "date": today.isoformat(),
+            "time": now.strftime("%H:%M"),
+            "intervals": intervals,
+            "rows_written": sum(written.values()),
             "detail": written,
-            "dispatched_to": dispatched,
             "elapsed_seconds": round(elapsed, 2),
         }
     finally:

@@ -12,12 +12,11 @@
 | `daily-market-sentiment` | Lambda function | weekdays 09:35 (daily read + morning brief) and 15:45 (evening brief, since 2026-11-23; it also stops the order server, since 2026-12-28) | **built, running** (`FYjTO03Q…` 2026-12-25 10:29 - the PDH / PDL cut at 15:30 for sessions from 2026-12-07, rollback version 8 = `tJQoYh6h…`; the order server's stop 2026-12-28 21:18, rollback version 9 = `FYjTO03Q…`; **`7DaJ+euF…` since 2026-12-29 21:31 - the gamma blast in the evening brief, rollback version 10 = `1k8rn6hg…`**) | [README](../daily-market-sentiment/README.md) |
 | `neon-db-driver` | Lambda layer | — | **built** | [README](../layers/neon-db-driver/README.md) |
 | `neon-access` | Lambda layer | — | **built** | [README](../layers/neon-access/README.md) |
-| `intraday-data-loader` | Lambda function | every 15 min, 09:45–15:35 — **the only intraday cron**, as three rules | **built, running** | [README](../intraday-data-loader/README.md) |
+| `intraday-data-loader` | Lambda function | after every quarter hour, 09:45–15:35, **last** (about 80 s after it, since 2026-12-30), as three rules; it invokes nothing | **built, running** | [README](../intraday-data-loader/README.md) |
 | `error-notifier` | Lambda function | on failure only | **built, running** | [README](../error-notifier/README.md) |
 | `market-classifier` (layer) | Lambda layer | — | **built** | [README](../layers/market-classifier/README.md) |
-| `intraday-market-sentiment` | Lambda function | invoked by the loader, 25×/day — **measures** | **built, running** | [README](../intraday-market-sentiment/README.md) |
-| `market-classifier` (function) | Lambda function | invoked by sentiment, 25×/day — **judges** | **built, running** | [README](../market-classifier/README.md) |
-| `pattern-detector` | Lambda function | invoked by the classifier, ≤25×/day — the turn rule, **log-only since 2026-11-09 16:04** | **built, running** | [README](../pattern-detector/README.md) |
+| `intraday-market-sentiment` | Lambda function | its own three rules, 5 s after every quarter hour, 24×/day (since 2026-12-30) — **measures** | **built, running** | [README](../intraday-market-sentiment/README.md) |
+| `market-classifier` (function) | Lambda function | invoked by sentiment, 24×/day — **judges**; it invokes nothing since 2026-12-30 | **built, running** | [README](../market-classifier/README.md) |
 | `pattern-recorder` | Lambda function | invoked by `intraday-fno-poller` as its last step, 71×/day — v2.1 patterns (rules v2.2 since 2026-11-19, v2.3 since 2026-12-20, v2.4 since 2026-12-25) → `pattern_events`, alerts on to the strategy plane once each (to Telegram as well until 2026-11-23 23:33, when that code was removed); since 2026-11-14 also hands **every** tick on — to strategy-manager until 2026-11-23 17:22, to `risk-manager` since; since 2026-12-09 each handed-over index candle carries `vwap`, `fut_close`, `fut_vwap` | **built, running** (v2.1 live since 2026-11-09 16:04; v2.0 from 2026-11-06 09:45; no Telegram since 2026-11-23 23:33; `K+UvjoKq…` 2026-12-09 17:51 - the VWAPs; **`lgqjUXzi…` since 2026-12-20 19:27** - rules v2.3, PDH / PDL without the closing auction, rollback version 5 = `K+UvjoKq…`; **`UkmJzP7m…` since 2026-12-25 10:29** - rules v2.4, that cut at 15:30 for sessions from 2026-12-07, rollback version 6 = `lgqjUXzi…`) | [README](../pattern-recorder/README.md) |
 | `risk-manager` | Lambda function | on each v2.1 alert and every 5-min tick, invoked by `pattern-recorder` — the kill switch, the hard rules (15:00, the 15:15 time exit), the limits (since 2026-11-28 the daily loss in option rupees, ₹20,000, from the paper option record + one batched Dhan quote while an option is open); hands strategy-manager the payload + `run`; since 2026-12-01 `run` also carries the **trend confidence score** (per side; record only until 2026-12-09; since 2026-12-09 structure + levels + VWAP, −3..+3, with each side's lots - +3 → 3, 0..+2 → 2, below 0 → 1 - which size the trend's entries); since 2026-12-12 one open trade per playbook (the trend and the sweep can each hold one); since 2026-12-20 at most 3 trades a day for the 5 EMA short; since 2026-12-26 17:34 +1 in the score when price is moving away from VWAP (−3..+4), and since 18:10 that day no trend and no sweep on an expiry day | **built, running** (P2b, live 2026-11-23 17:22 IST; first session 2026-11-25; `hcXjKr4u…` 2026-11-28 18:08; `xPSb//xD…` 2026-12-01 08:53; `zQs9B+QN…` 2026-12-02 09:38 (lots by room, run v2); `rCP+lkWq…` 2026-12-05 15:09 (one trade at a time); `9gCgIbkB…` 2026-12-09 17:51 (VWAP in the score, lots by score); `kLkaNbe5…` 2026-12-12 19:39 (one open trade per playbook); `Orn2Tmst…` 2026-12-20 13:38 (the 5 EMA's 3 a day); `UkeBz+kS…` 2026-12-26 17:34 (+1 away from VWAP); `j0QI9Mk6…` 2026-12-26 18:10 (trend and sweep off on expiry days); **`lgP0wUp4…` since 2026-12-29 21:31** (answers the gamma blast), rollback version 11 = `j0QI9Mk6…`) | [README](../risk-manager/README.md) |
 | `strategy-manager` | Lambda function | on each v2.1 alert, invoked by `risk-manager` since 2026-11-23 (context v4: each playbook gets the risk manager's mode) — a pure router: `day_trend` up/down → the trend playbook, `none` → nothing (registry removed with bias, 2026-11-19); on **every 5-min tick** (since 2026-11-14) → `TICK_PLAYBOOKS` | **built, running** (`8EFZ9y+5…` since 2026-12-02 09:38 - accepts run v2, rollback version 2 = `jqV8KvNo…`) | [README](../strategy-manager/README.md) |
@@ -25,7 +24,7 @@
 | `strategy-trend-pullback` | Lambda function | on an alert whose `day_trend` is up or down — the trend-day hold playbook; since P2b (2026-11-23) also on every tick while it holds a position: entries through `order-manager`, the decided trail after entry; since 2026-12-09 the VWAP entry check (index and future) and the score's lots | **built, running** (sending since 2026-11-11 16:56; shadow from 2026-11-09 22:33; `TNPmQWKJ…` 2026-12-02 09:38 (lots by room); `wfjjQNt1…` 2026-12-05 15:35 (the early protect); **`r5wmb68y…` since 2026-12-09 17:51** - the VWAP check + lots by score, rollback version 8 = `wfjjQNt1…`; not run on an expiry day since 2026-12-26 18:10, a risk-manager change only) | [README](../strategy-trend-pullback/README.md) |
 | `strategy-five-ema-short` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-12-20) — the 5 EMA short at the 15-min high / low, PDH and PDL: SL = the setup candle's high, target 1:2, 1 lot, its own one position; every step through `order-manager` | **built, live**, on paper from 2026-12-20, **real Dhan orders since 2026-12-29 22:27 IST** (an order-manager switch; this function is unchanged: `IS+TC7MH…` since 2026-12-20 13:20, connected 13:22; first session Mon 2026-12-21) | [README](../strategy-five-ema-short/README.md) |
 | `strategy-gamma-blast` | Lambda function | **every minute 13:59 to 15:19 IST, Mon to Fri**, its own schedules (since 2026-12-29); leaves at once unless the option expires today — the expiry-day gamma blast: the ATM option up 20% in one minute, 1 lot; asks `risk-manager`, buys and sells through `order-manager` | **built, live on paper** (`U4a4QBp4…` since 2026-12-29 22:28; first expiry day Tue 2027-01-05) | [README](../strategy-gamma-blast/README.md) |
-| `order-manager` | Lambda function | synchronous invoke, one signal per call — from the sweep (P2a, since 2026-11-22 22:16), trend and risk-manager (P2b, since 2026-11-23). The only writer of `position_master` and the only sender of trade messages. Since 2026-11-28 also the paper 1 ITM option (`OPTION_PAPER=on`, from Mon 2026-11-30) → `option_paper_position`, priced live from Dhan (data reads only), one option line on the message. Since 2026-12-01 it stores the risk manager's confidence score on each opening row (`position_master.confidence`) with one line on the entry message (record only until 2026-12-09; since then the line shows the VWAP part). **Since 2026-12-29 the 5 EMA's trades are real Dhan orders** (`LIVE_PLAYBOOK`) → `order_master`, sent through `dhan-order-sender` | **built, running** (P1 2026-11-22 21:16 IST; the kept connection + 256 MB since 2026-11-23 15:32; `0b6JDpBs…` 2026-11-28 18:08; `S+ZcDcpZ…` 2026-12-01 08:52; `/NbCNtDU…` 2026-12-09 17:51 (the confidence line); the phone message format `0mHG9CmQ…` 2026-12-23 10:53 and `0Sj+Rgo5…` 2026-12-24 11:43; real orders `g09FWfcg…` 2026-12-29 21:24, rollback version 7 = `0Sj+Rgo5…`; `oRcw9r7L…` 2026-12-29 21:31 (the gamma blast's contract); **`gY8SwsdD…` since 2026-12-29 23:15** (real orders at the ask / the bid), rollback version 9 = `oRcw9r7L…`; **`BrC4t9qo…` since 2026-12-30 09:58** (one try for a real buy), rollback version 10 = `gY8SwsdD…`; **`kEqeZPOM…` since 2026-12-30 11:08** (its buy limit follows the 5-second start), rollback version 11 = `BrC4t9qo…`) | [README](../order-manager/README.md) |
+| `order-manager` | Lambda function | synchronous invoke, one signal per call — from the sweep (P2a, since 2026-11-22 22:16), trend and risk-manager (P2b, since 2026-11-23). The only writer of `position_master` and the only sender of trade messages. Since 2026-11-28 also the paper 1 ITM option (`OPTION_PAPER=on`, from Mon 2026-11-30) → `option_paper_position`, priced live from Dhan (data reads only), one option line on the message. Since 2026-12-01 it stores the risk manager's confidence score on each opening row (`position_master.confidence`) with one line on the entry message (record only until 2026-12-09; since then the line shows the VWAP part). **Since 2026-12-29 the 5 EMA's trades are real Dhan orders** (`LIVE_PLAYBOOK`) → `order_master`, sent through `dhan-order-sender` | **built, running** (P1 2026-11-22 21:16 IST; the kept connection + 256 MB since 2026-11-23 15:32; `0b6JDpBs…` 2026-11-28 18:08; `S+ZcDcpZ…` 2026-12-01 08:52; `/NbCNtDU…` 2026-12-09 17:51 (the confidence line); the phone message format `0mHG9CmQ…` 2026-12-23 10:53 and `0Sj+Rgo5…` 2026-12-24 11:43; real orders `g09FWfcg…` 2026-12-29 21:24, rollback version 7 = `0Sj+Rgo5…`; `oRcw9r7L…` 2026-12-29 21:31 (the gamma blast's contract); **`gY8SwsdD…` since 2026-12-29 23:15** (real orders at the ask / the bid), rollback version 9 = `oRcw9r7L…`; **`BrC4t9qo…` since 2026-12-30 09:58** (one try for a real buy), rollback version 10 = `gY8SwsdD…`; **`kEqeZPOM…` since 2026-12-30 11:08** (its buy limit follows the 5-second start), rollback version 11 = `BrC4t9qo…`; **`X6ccjU+C…` since 2026-12-30 12:27** (120 s for a real buy at a quarter hour), rollback version 12 = `kEqeZPOM…`) | [README](../order-manager/README.md) |
 | `dhan-order-sender` | Lambda function | synchronous invoke by `order-manager` only, for a real trade: check, place, modify, cancel. The only function that can place a Dhan order; it runs in the order server's private subnet | **built, running** (`riVRpL40…` since 2026-12-29 21:20; no real order yet) | [README](../dhan-order-sender/README.md) |
 | the order server | EC2 `t4g.nano`, ap-south-1b | on a trading day, from the morning token to the evening brief | **built, running** (since 2026-12-28 21:18; first day 2026-12-29) | [how a real order reaches Dhan](architecture.md#how-a-real-order-reaches-dhan) |
 
@@ -36,31 +35,36 @@ alarm rather than fail a session.
 
 **There is no Step Functions state machine and no History/Regime split.** An
 earlier design recorded both; what got built instead is `daily-market-sentiment`
-doing the daily fetch and the daily read in one function on one schedule, and a
-single intraday cron on `intraday-data-loader` - two Scheduler rules, one
-function - that chains the rest.
+doing the daily fetch and the daily read in one function on one schedule, and
+three intraday timers — the sentiment, the 5-minute reading that starts the
+playbooks, the candle loader — in a fixed order at every quarter hour.
 
-**Eleven schedules, and three of them are intraday.** Monthly for the instrument
-master, one per weekday for the token (07:30 Monday, fifteen minutes later each
-day to 08:30 Friday), 09:35 for the daily read and the morning brief, 15:45 for
-the evening brief (since 2026-11-23, the same function), and the loader's own
-trio: `intraday-data-loader-open` at 09:45, `intraday-data-loader-session`
-every 15 minutes from 10:00 to 14:45, then `intraday-data-loader-close` at
-15:00/15:15/15:30/15:35. The split exists
-because one cron spanning 10–15 would keep firing past the close; spelling out
-the last hour is what lands the final run exactly on 15:35. Since 2026-10-16
-there is a second, independent intraday trio, `intraday-fno-poller-open/
--session/-close` — 71 runs a day: 5 seconds after every five-minute close since
-2026-12-30, the first three (09:36-09:46) and 15:31 in the minute after it, none
-at 15:26 (it would re-stamp the 15:25 bar). It is
-chained from nothing, and since 2026-11-09 it hands each committed tick to
-`pattern-recorder`, which hands the v2.1 alerts — through `risk-manager` since
-2026-11-23 — to `strategy-manager` (they went to Telegram too until 2026-11-23);
-see [intraday-fno-poller](../intraday-fno-poller/README.md). The loader
-invokes `intraday-market-sentiment`, which invokes
-`strategy-manager`, which invokes the playbooks — each step's input is the
-previous step's output, so the completion of a write is the only honest trigger
-for what follows.
+**The schedules.** Monthly for the instrument master, one per weekday for the
+token (07:30 Monday, fifteen minutes later each day to 08:30 Friday), 09:35 for
+the daily read and the morning brief, 15:45 for the evening brief (since
+2026-11-23, the same function), the expiry-day playbook's own three
+(`strategy-gamma-blast`, every minute 13:59 to 15:19, since 2026-12-29), and the
+three intraday trios. Since 2026-12-30 a quarter hour runs in this order
+(Amar: "if there is run for 15min sentiment it should happen before playbook run"):
+
+1. `intraday-market-sentiment-open/-session/-close` — 5 seconds after every
+   quarter hour from 09:45 to 15:15, and in the 15:30 minute, 24 runs a day. It
+   invokes `market-classifier`, which saves the judgement about 33 seconds after
+   the quarter hour.
+2. `intraday-fno-poller-open/-session/-close` — 71 runs a day: 5 seconds after
+   every five-minute close since 2026-12-30, the first three (09:36-09:46) and
+   15:31 in the minute after it, none at 15:26 (it would re-stamp the 15:25
+   bar). At a quarter hour it waits for step 1's row, 60 seconds at most. It hands
+   each committed tick to `pattern-recorder`, which hands the alerts and the tick —
+   through `risk-manager` since 2026-11-23 — to `strategy-manager`, which invokes
+   the playbooks; see [intraday-fno-poller](../intraday-fno-poller/README.md).
+3. `intraday-data-loader-open/-session/-close` — about 80 seconds after every
+   quarter hour, plus the sweep after 15:35, 25 runs a day. It invokes nothing.
+
+Until 2026-12-30 the loader ran first and started the sentiment, and the playbooks'
+run did not wait for either. `pattern-detector`, the first version of the recorder,
+ran behind the classifier until then; it had only written a log since 2026-11-09 and
+was deleted.
 
 **One classification, two frames.** `daily-market-sentiment` and
 `intraday-market-sentiment` both call the `market-classifier` layer — the same
@@ -126,7 +130,7 @@ function has to authenticate itself and no token is refreshed by hand.
 | Schedule | `auth-dhan-broker-mon` … `-fri`, `Asia/Kolkata`: 07:30, 07:45, 08:00, 08:15, 08:30, each with retries at +5 and +10 min (from 2026-11-09; until then `cron(0 8 ? * MON-FRI *)`) |
 | Reads | `algo.trading_holiday`, `/algo/neon/connection`, `/algo/telegram/brief` |
 | Writes | `/algo/dhan/token` (SSM `SecureString`) |
-| Switches | `daily-market-sentiment-daily`, `intraday-data-loader-session`, `intraday-data-loader-close`, `intraday-data-loader-open`, `intraday-fno-poller-session`, `intraday-fno-poller-close`, `intraday-fno-poller-open`, `daily-market-sentiment-evening` (since 2026-11-23), `strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close` (since 2026-12-29) — all eleven, by name, from `MANAGED_SCHEDULE_NAMES` (each also needs its ARN in the role's policy, and a schedule with its own target role needs that role in `iam:PassRole`) |
+| Switches | `daily-market-sentiment-daily`, `intraday-data-loader-session`, `intraday-data-loader-close`, `intraday-data-loader-open`, `intraday-fno-poller-session`, `intraday-fno-poller-close`, `intraday-fno-poller-open`, `daily-market-sentiment-evening` (since 2026-11-23), `strategy-gamma-blast-first`, `strategy-gamma-blast-session`, `strategy-gamma-blast-close` (since 2026-12-29), `intraday-market-sentiment-open`, `intraday-market-sentiment-session`, `intraday-market-sentiment-close` (since 2026-12-30) — all fourteen, by name, from `MANAGED_SCHEDULE_NAMES` (each also needs its ARN in the role's policy, and a schedule with its own target role needs that role in `iam:PassRole`) |
 | Secrets | `DHAN_CLIENT_ID`, `DHAN_PIN`, `DHAN_TOTP_SECRET` as env vars |
 
 Mints a token from client id + PIN + TOTP and writes it to the parameter. An
@@ -201,9 +205,9 @@ and the current-month NIFTY future, through the session. It computes nothing.
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip package, 6 modules |
+| Runtime | Python 3.14, zip package, 5 modules |
 | Layers | `neon-db-driver` + `neon-access` |
-| Schedule | every 15 min 09:45–15:30 + a 15:35 sweep, `Asia/Kolkata` — 25 invocations a day, as three EventBridge rules (`-open` 09:45, `-session` 10:00–14:45, `-close` 15:00–15:35) |
+| Schedule | about 80 s after every quarter hour 09:45–15:30, behind the sentiment and the playbooks (since 2026-12-30), + a sweep after 15:35, `Asia/Kolkata` — 25 invocations a day, as three EventBridge rules (`-open` 09:47, `-session` 10:01–14:46, `-close` 15:01, 15:16, 15:32, 15:36). It invokes nothing |
 | Secrets | `/algo/dhan/token`, `/algo/neon/connection` — no environment variables at all |
 
 Which intervals a run fetches follows one rule — **fetch interval *I* when
@@ -275,7 +279,7 @@ option legs behind it.
 | Entry point | `handler.lambda_handler` |
 | Runtime | Python 3.14, zip package, 11 modules |
 | Layers | `neon-db-driver`, `neon-access`, `market-classifier` |
-| Schedule | **none** — invoked by `intraday-data-loader` after it commits, 25×/day |
+| Schedule | its own three EventBridge rules, 5 s after every quarter hour 09:45–15:15 and in the 15:30 minute — 24 invocations a day (since 2026-12-30; before that invoked by `intraday-data-loader`) |
 | Reads | `algo.instrument_master`, `algo.index_constituents` (breadth rosters), its own previous row, `algo.daily_market_sentiment`, `algo.intraday_width_profile` (today's, since 2026-11-12) |
 | Writes | `algo.intraday_fno_data`, `algo.option_chain_snapshot` (the classification now lives on `algo.intraday_sentiments`, written by `market-classifier`) |
 | Secrets | `/algo/dhan/token`, `/algo/neon/connection` — no environment variables required |
@@ -290,7 +294,7 @@ had any other way.
 **`snapshot_ts` is the newest bar Dhan returns, the forming one included.** At
 a 10:00 run the bucket stamped 10:00 has just opened, so the row is stamped
 10:00 and `spot` is the live price — and it joins directly to the `candle_5min`
-row the loader completes at 10:15. At 15:30 there is no 15:30 bucket, so the
+row the loader completes after 10:15. At 15:30 there is no 15:30 bucket, so the
 day's last snapshot is stamped 15:25 without a special case. What is genuinely
 partial on that bar — its own high, low and volume — is read by nothing: the
 classification reads closes, and the session aggregates span every bar of the
@@ -567,6 +571,8 @@ What was built, in order (section 5 of [future-implementation.md](future-impleme
 - **Trend and sweep off on expiry days, deployed Sat 2026-12-26 18:10 IST** (Amar: "we will disable sweep and trend playbook on expiry keep 5ema for now", "Yes, deploy it"): risk-manager only (`j0QI9Mk6…`, rollback version 10). Replayed on 37 sessions 11-02..12-24, losses first: worst day −₹11,463 -> −₹9,828, drawdown −₹25,631 -> −₹17,461, losing days 16 -> 16, total +₹77,829 -> +₹70,239. First expiry day live Tue 2026-12-29. Runner section H4 checks it;
 - **Real Dhan orders for the 5 EMA, deployed Tue 2026-12-29 21:24 IST, switched on by Amar 22:27 IST** (Amar: "so 5 ema signal will trigger the real order no paper trading order", "no shadow mode make 5 ema live"): `order-manager` (`g09FWfcg…`, rollback version 7), the new `dhan-order-sender` and the table `order_master`, through the order server of 2026-12-28. Same rules and limits, 1 lot. Since 23:15 a buy is priced at the ask and a sale at the bid (Amar: "i dont want +2", "Use ask and bid"; `gY8SwsdD…`, rollback version 9). Since 2026-12-30 09:58 a buy that cannot be sent is given up at once, never tried again later (Amar 2026-12-30). 51 of 51 deliberate faults caught offline. **First real order Wed 2026-12-30 09:52 IST:** 25500 PE x65, limit = ask ₹133.45, filled ₹133.15; the first possible one is Wed 2026-12-30;
 - **The expiry-day gamma blast, deployed Tue 2026-12-29 22:30 IST** on paper, 1 lot: see [strategy-gamma-blast](#strategy-gamma-blast).
+- **The 5-minute run starts 5 seconds after the close, deployed Wed 2026-12-30 11:08 IST** (Amar: "instead of waiting 1 min wait for 5 sec"): `intraday-fno-poller` and its timers; a real order goes out about 45 s after the close. See [its README](../intraday-fno-poller/README.md#5-seconds-after-the-close).
+- **The order at a quarter hour: sentiment, playbooks, candle loader, deployed Wed 2026-12-30 12:37 IST** (Amar: "if there is run for 15min sentiment it should happen before playbook run right it should depend on that not the indivual entity", "deploy now"): `intraday-market-sentiment`, `market-classifier`, `intraday-fno-poller`, `intraday-data-loader`, `order-manager`; three new timers for the sentiment. `pattern-detector` deleted the same day (Amar: "Remove it"). See [the 5-minute run](../intraday-fno-poller/README.md#at-a-quarter-hour-the-sentiment-comes-first).
 
 ### Older entries, done
 

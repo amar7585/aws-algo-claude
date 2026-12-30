@@ -22,12 +22,11 @@ playbook trades on paper.
 | [neon-db-driver layer](layers/neon-db-driver/README.md) | **built** — pg8000 |
 | [neon-access layer](layers/neon-access/README.md) | **built** — shared epoch/IST, Neon connection, SSM reads |
 | [market-classifier layer](layers/market-classifier/README.md) | **built** — ONE classification, run on daily candles and on 5-minute candles |
-| [intraday-data-loader](intraday-data-loader/README.md) | **running** — 5/15/60-min candles, every 15 min 09:45–15:35. **The only intraday cron**: it invokes the sentiment function, which chains to the classifier, detector and manager |
+| [intraday-data-loader](intraday-data-loader/README.md) | **running** — 5/15/60-min candles, after every quarter hour 09:45–15:35, **last**: behind the sentiment and the playbooks (since 2026-12-30). It invokes nothing |
 | [error-notifier](error-notifier/README.md) | **running** — failures from every function to Telegram |
-| [intraday-fno-poller](intraday-fno-poller/README.md) | **running** (live since 2026-10-19) — stores the 5-minute F&O reading (futures price/OI/volume, per-bar OI change, both option chains, ATM ±2 legs) → `fno_5m_snapshot` / `fno_5m_leg`. Own cron, 71×/day. Since 2026-11-09 it hands each committed tick to `pattern-recorder` (unset = off) ([plan](docs/phase-1-fno-5m-poller-plan.md)) |
-| [intraday-market-sentiment](intraday-market-sentiment/README.md) | **deployed** — **measures** basis/OI, VIX, two option chains and SMA/RSI → `intraday_fno_data`. Invoked by the loader, 25×/day |
-| [market-classifier](market-classifier/README.md) | **deployed** — **judges**: runs the shared layer over the measurement → regime/structure/buildup/day_trend on `intraday_sentiments`, invokes the detector |
-| [pattern-detector](pattern-detector/README.md) | **deployed, log-only since 2026-11-09 16:04** — the two-clock turn rule (abnormal-volume reversal + buildup/OI confirm). It still decides and logs its alerts, but sends no Telegram and invokes no manager; its Telegram code was removed on 2026-11-23 |
+| [intraday-fno-poller](intraday-fno-poller/README.md) | **running** (live since 2026-10-19) — stores the 5-minute F&O reading (futures price/OI/volume, per-bar OI change, both option chains, ATM ±2 legs) → `fno_5m_snapshot` / `fno_5m_leg`. Own cron, 71×/day. At a quarter hour it waits for the sentiment first (since 2026-12-30). Since 2026-11-09 it hands each committed tick to `pattern-recorder` (unset = off) ([plan](docs/phase-1-fno-5m-poller-plan.md)) |
+| [intraday-market-sentiment](intraday-market-sentiment/README.md) | **deployed** — **measures** basis/OI, VIX, two option chains and SMA/RSI → `intraday_fno_data`. Its own timer, 5 s after every quarter hour, 24×/day (since 2026-12-30; before that invoked by the loader) |
+| [market-classifier](market-classifier/README.md) | **deployed** — **judges**: runs the shared layer over the measurement → regime/structure/buildup/day_trend on `intraday_sentiments`. The 5-minute run waits for that row at a quarter hour |
 | [pattern-recorder](pattern-recorder/README.md) | **v2.1 live since 2026-11-09 16:04, rules v2.2 since 2026-11-19 18:07, v2.3 since 2026-12-20 19:27 (PDH / PDL without the closing auction), v2.4 since 2026-12-25 10:29 (that cut at 15:30 for sessions from 2026-12-07), no Telegram since 2026-11-23 23:33** (v2.0 recorded from 2026-11-06) — pattern-detector v2: candle patterns at levels (index PDH/PDL and opening range, 15-min swings, option walls) on the future → `pattern_events`. On each 5-min poller tick; key-level alerts filtered by the classifier's `day_trend` go on to the strategy plane, once each. They also went to Telegram from 2026-11-09 to 2026-11-23; that send, and its `telegram_sent_at` column, are removed — the phone gets the briefs and the trade messages, not the raw alerts. Since 2026-11-14 it also hands **every** tick on (`TICK_HANDOFF_ENABLED=on`). Both went to strategy-manager until 2026-11-23 17:22; since then they go to **risk-manager**. Since 2026-12-09 17:51 IST every handed-over index candle also carries its session VWAP and the future's close + session VWAP, for the trend's VWAP check and the score |
 | [risk-manager](risk-manager/README.md) | **live since 2026-11-23 17:22 IST** (P2b; first session Wed 2026-11-25) — **the one risk manager**, in front of strategy-manager on every alert and tick. It reads `risk_control` (the kill switch, which resets each morning; the limits: max open 4, 8 trades a day since P3, 2026-11-23 18:42 IST, and **since 2026-11-28 18:08 IST a daily loss of ₹20,000 on the paper option record**, which replaced the 500 point-lot index limit; live since Mon 2026-11-30) and today's `position_master` + `option_paper_position`, with one batched Dhan quote while an option is open (a data read). Kill switch on: it closes every open position through order-manager and no playbook runs. Otherwise it sets each playbook's mode — `entry_exit`, `exit_only` (after 15:00, or a limit), `force_exit` (the 15:15 time exit at the 15:10 close, or the daily-loss exit) — and hands the payload on with it as `run`. **Since 2026-12-01 08:53 IST it also works out the trend confidence score, record only**: per side, every run, structure (the agreed clear swings) + levels (ORH / PDH / call wall broken), −2..+2, handed to every playbook in `run`; changed no mode, lot or limit until 2026-12-09. **Since 2026-12-02 09:38 IST, lots by the daily-loss room**: a new entry or re-entry takes room // ₹2,392 lots (room = ₹20,000 + the day's option result; at most the playbook's 3; 0 = exit only), and T1 sells all but the last lot - `risk_control.loss_per_lot_rupees`, NULL = off; `run` v2 carries `max_lots`. **Since 2026-12-12 19:39 IST, one open trade per playbook** (Amar 2026-12-12, "we are going to implement that"; it replaced 2026-12-05's one trade at a time): a playbook holding a position (or a sweep WATCHING for its one re-entry) manages it and opens no other, while the other playbook still runs and may open its own - the trend and the sweep can each hold one trade at the same time, never two of one playbook; the limits cover both together; the sweep never opens an idea late. **Since 2026-12-09 17:51 IST the score includes VWAP and sizes the trend's lots** (Amar, "Option 2"): + VWAP (the close beyond session VWAP on both the index and the future, VWAPs from pattern-recorder), −3..+3; each side carries lots, +3 → 3, 0..+2 → 2, below 0 → 1. The trend opens that many, still cut by the room; the sweep keeps 3. **Since 2026-12-26 17:34 IST** price moving away from the index's VWAP adds +1 to the score (−3..+4; same lots rule). **Since 2026-12-26 18:10 IST, trend and sweep off on expiry days** (Amar: "we will disable sweep and trend playbook on expiry keep 5ema for now"): on the day the nearest option contract expires - the stored `near_expiry_ts`, never the weekday - those two get no run; the 5 EMA short runs as usual. Writes no table |
 | [strategy-manager](strategy-manager/README.md) | **built** — a **pure router**, behind risk-manager since 2026-11-23 (context v4: it refuses a payload without `run`, and each playbook gets its own mode), on each v2.1 alert: `day_trend` up/down → `TREND_PLAYBOOKS` (`strategy-trend-pullback`); `none` → nothing (the regime\|bias registry went with bias, 2026-11-19); on **every 5-min tick** (since 2026-11-14) → `TICK_PLAYBOOKS` (`strategy-range-liquidity-sweep`, and `strategy-five-ema-short` since 2026-12-20) whatever the regime |
@@ -229,27 +228,23 @@ Two planes on different clocks, deliberately uncoupled:
   ALERTS line went with the raw alerts, 2026-11-23). It writes nothing to the
   database; since 2026-12-28 it also stops the order server and the brief says so.
   Both schedules are in `auth-dhan-broker`'s holiday gate.
-- **Every 15 minutes from 09:45 to 15:30, plus a 15:35 closing sweep** —
-  `intraday-data-loader` fills `candle_5min`, `candle_15min` and `candle_1hr`
-  for NIFTY and the current-month future. 25 invocations a trading day, and
-  **the only cron in the intraday plane**: it invokes the sentiment function,
-  which chains to the classifier, the detector and the manager.
-- **After each loader run, 25×/day** — `intraday-market-sentiment` **measures**
-  the market into `intraday_fno_data`: futures basis and OI, INDIA VIX, the
+- **Every quarter hour, first** — `intraday-market-sentiment` starts 5 seconds
+  after it on its own timer (24×/day, since 2026-12-30) and **measures** the
+  market into `intraday_fno_data`: futures basis and OI, INDIA VIX, the
   option-chain read for the nearest and monthly expiries, and the SMA/RSI. It
-  shares no tables with the loader — it fetches its own candles and chains, so a
-  stalled loader cannot feed it stale inputs.
+  fetches its own candles and chains and shares no tables with the loader.
 - **Then `market-classifier`** scores that measurement with the shared layer
-  and writes the **judgement** — regime, structure, buildup, day_trend — to
-  `intraday_sentiments` (including `day_trend`), and invokes `pattern-detector`.
-  Its volatility test judges the last 30 minutes against the morning's width
-  profile (2026-11-12; see its README).
-- **Then `pattern-detector`** applies the two-clock turn rule (an abnormal-volume
-  reversal on the future, confirmed a tick later by futures buildup or option
-  OI). **Since 2026-11-09 16:04 it is log-only:** it decides and logs, but sends
-  no Telegram and invokes no manager. Its Telegram code was removed on
-  2026-11-23.
-- **Every 5 minutes, on its own clock** — `intraday-fno-poller` writes the F&O
+  and writes the **judgement** — regime, structure, buildup, `day_trend` — to
+  `intraday_sentiments`, about 33 seconds after the quarter hour. Its volatility
+  test judges the last 30 minutes against the morning's width profile
+  (2026-11-12; see its README).
+- **Every quarter hour, last** — `intraday-data-loader` fills `candle_5min`,
+  `candle_15min` and `candle_1hr` for NIFTY and the current-month future, about
+  80 seconds after the quarter hour, plus a closing sweep after 15:35: 25 runs a
+  trading day. It invokes nothing, and nothing that trades reads today's candles
+  from these tables. Until 2026-12-30 it ran first and started the sentiment.
+- **Every 5 minutes, on its own clock** — `intraday-fno-poller` (at a quarter
+  hour it first waits for the sentiment's row, since 2026-12-30) writes the F&O
   reading and, as its last step, hands the tick to `pattern-recorder`
   (asynchronously, unset = off). v2.1 re-derives the session's pattern events
   and upserts them to `pattern_events`. Each new event at a key level (on a trend

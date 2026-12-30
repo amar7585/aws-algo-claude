@@ -32,8 +32,8 @@ import option as opt
 import order
 import phone
 import positions as pos
-from config import (BUY_MAX_AGE_FIRST_RUNS_SECONDS, BUY_MAX_AGE_SECONDS, BUY_WAIT_SECONDS, CANCEL_WAIT_SECONDS,
-                    FIRST_RUNS_LAST_CLOSE, LEASE_SECONDS, LIVE_MAX_LOTS, POLL_SECONDS, SALE_RESERVE_SECONDS, SALE_WAIT_SECONDS)
+from config import (BUY_MAX_AGE_FIRST_RUNS_SECONDS, BUY_MAX_AGE_QUARTER_HOUR_SECONDS, BUY_MAX_AGE_SECONDS, BUY_WAIT_SECONDS,
+                    CANCEL_WAIT_SECONDS, FIRST_RUNS_LAST_CLOSE, LEASE_SECONDS, LIVE_MAX_LOTS, POLL_SECONDS, SALE_RESERVE_SECONDS, SALE_WAIT_SECONDS)
 
 logger = logging.getLogger()
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -265,7 +265,9 @@ class Trade:
         close = int(sig["candle_ts"]) + CANDLE_SECONDS
         age = self.now() - close
         first_runs = datetime.datetime.fromtimestamp(close, IST).time() <= FIRST_RUNS_LAST_CLOSE
-        if age > (BUY_MAX_AGE_FIRST_RUNS_SECONDS if first_runs else BUY_MAX_AGE_SECONDS):
+        limit = (BUY_MAX_AGE_FIRST_RUNS_SECONDS if first_runs
+                 else BUY_MAX_AGE_QUARTER_HOUR_SECONDS if close % 900 == 0 else BUY_MAX_AGE_SECONDS)
+        if age > limit:
             raise RuntimeError(f"the first try did not get through, and {age // 60} min {age % 60} s after the close is too late to buy")
         self.broker                         # its token, before the price is read
         p = self.plan(sig, None, None, lot_size, self.prices())

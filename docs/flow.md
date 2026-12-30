@@ -18,14 +18,13 @@ flowchart TD
         DAILY["daily-market-sentiment<br/><i>cron, 09:35 + 15:45</i>"] --> DTBL[("candle_daily<br/>daily_market_sentiment<br/>intraday_width_profile")]
         DAILY --> TG1{{"Telegram"}}
 
-        CANDLES["intraday-data-loader<br/><i><b>the only intraday cron</b><br/>every 15 min<br/>09:45-15:30 + 15:35</i>"] --> CTBL[("candle_5min<br/>candle_15min<br/>candle_1hr")]
+        CANDLES["intraday-data-loader<br/><i>its own cron, LAST at every quarter hour<br/>(~80 s after it, since 2026-12-30)<br/>09:45-15:30 + 15:35</i>"] --> CTBL[("candle_5min<br/>candle_15min<br/>candle_1hr")]
 
-        SENT["intraday-market-sentiment<br/><i>invoked, 25x/day - MEASURES</i>"] --> STBL[("intraday_fno_data<br/>option_chain_snapshot")]
+        SENT["intraday-market-sentiment<br/><i>its own cron, FIRST: 5 s after every<br/>quarter hour (since 2026-12-30)<br/>24x/day - MEASURES</i>"] --> STBL[("intraday_fno_data<br/>option_chain_snapshot")]
         CLSF["market-classifier<br/><i>invoked - JUDGES</i>"] --> SENTBL[("intraday_sentiments")]
     end
 
     subgraph STRAT["The strategy plane - chained, not scheduled"]
-        PD["<b>pattern-detector</b><br/><i>invoked - the two-clock turn rule<br/>LOG-ONLY since 2026-11-09 16:04</i>"]
         RM["<b>risk-manager</b><br/><i>invoked - kill switch, hard rules, limits<br/>+ the confidence score (2026-12-01; VWAP + trend lots since 2026-12-09)<br/>no trend, no sweep on an expiry day (2026-12-26)<br/>live since 2026-11-23 17:22</i>"]
         MGR["<b>strategy-manager</b><br/><i>invoked - a PURE ROUTER</i>"]
         OM["<b>order-manager</b><br/><i>sync, one signal per call<br/>the only writer of position_master</i>"]
@@ -65,12 +64,11 @@ flowchart TD
         GAMMA --> LOG
     end
 
-    POLL["intraday-fno-poller<br/><i>its own cron, every 5 min<br/>5 s after the close, 71x/day</i>"] --> PTBL[("fno_5m_snapshot<br/>fno_5m_leg")]
+    POLL["intraday-fno-poller<br/><i>its own cron, every 5 min<br/>5 s after the close, 71x/day<br/>at a quarter hour: SECOND, it waits<br/>for the sentiment's row</i>"] --> PTBL[("fno_5m_snapshot<br/>fno_5m_leg")]
     POLL -.->|"Event: last step, unset = off"| REC
 
-    CANDLES -->|"Event: candles committed"| SENT
     SENT -->|"Event: the fno row + today's bars"| CLSF
-    CLSF -->|"Event: fno + sentiment"| PD
+    SENTBL -.->|"a quarter hour's row:<br/>saved ~33 s after it"| POLL
 
     AUTH -.->|"starts it, after the token"| GW
     DAILY -.->|"15:45: stops it"| GW
@@ -78,7 +76,6 @@ flowchart TD
     SSM -.token.-> DAILY
     SSM -.token.-> CANDLES
     SSM -.token.-> SENT
-    CTBL -.the future's 5-min bars.-> PD
     CTBL -.daily series for ATR.-> SWEEP
     STBL -.today's 15-min rows.-> SWEEP
     SENTBL -.today's 15-min rows.-> SWEEP
@@ -108,7 +105,6 @@ flowchart TD
     style RM fill:#1e3a8a,color:#fff
     style OM fill:#1e3a8a,color:#fff
     style CLSF fill:#1e3a8a,color:#fff
-    style PD fill:#1e3a8a,color:#fff
     style MGR fill:#1e3a8a,color:#fff
     style SWEEP fill:#1e3a8a,color:#fff
     style TREND fill:#1e3a8a,color:#fff
@@ -121,11 +117,9 @@ Read in clock order, a weekday looks like this:
 | monthly | `instrument-master-loader` | cron | `instrument_master` |
 | 07:30 Mon, 15 min later each day to 08:30 Fri | `auth-dhan-broker` | cron | `/algo/dhan/token`; then starts the order server (since 2026-12-28) |
 | 09:35 | `daily-market-sentiment` | cron | `candle_daily`, `daily_market_sentiment`, Telegram (the morning brief, since 2026-11-22), `intraday_width_profile` (today's normal 5-min width per slot, since 2026-11-12) |
-| 09:45–15:30 every 15 min, + 15:35 | `intraday-data-loader` | **cron** | the three candle tables |
-| immediately after each of those 25 runs | `intraday-market-sentiment` | **invoke** | `intraday_fno_data`, `option_chain_snapshot` |
-| immediately after | `market-classifier` | **invoke** | `intraday_sentiments` |
-| immediately after | `pattern-detector` | **invoke** | no table (log only since 2026-11-09 16:04) |
-| every 5 min, 09:36–15:31 (71 runs), 5 s after the close from 09:50 | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
+| every quarter hour 09:45–15:15, 5 s after it, and 15:30 (since 2026-12-30) | `intraday-market-sentiment` | **cron** (its own trio) | `intraday_fno_data`, `option_chain_snapshot` |
+| immediately after | `market-classifier` | **invoke** | `intraday_sentiments`, about 33 s after the quarter hour |
+| every 5 min, 09:36–15:31 (71 runs), 5 s after the close from 09:50; at a quarter hour from 10:00 it waits for the sentiment's row (since 2026-12-30) | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
 | as the poller's last step, every tick (v2.1, live since 2026-11-09 16:04) | `pattern-recorder` | **invoke** | `pattern_events`; then hands each alert and (since 2026-11-14) the tick on — to `risk-manager` since 2026-11-23. Its alerts went to Telegram too until 2026-11-23 23:33 |
 | on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only; since 2026-12-02 `max_lots`, the lots the daily-loss room covers; since 2026-12-26 no run for the trend and the sweep on an expiry day) |
 | on each v2.1 alert, once — and on every tick (since 2026-11-14); from `risk-manager` since 2026-11-23 | `strategy-manager` | **invoke** | nothing |
@@ -135,39 +129,43 @@ Read in clock order, a weekday looks like this:
 | every minute 13:59 to 15:19, Mon to Fri (since 2026-12-29); trades only on an expiry day | `strategy-gamma-blast` | EventBridge, its own three schedules | `option_1m`; its buy and its sale go to `order-manager` (paper, 1 lot) |
 | on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once); for a real trade `order_master` (since 2026-12-29) |
 | on each real order `order-manager` places, changes or cancels (since 2026-12-29) | `dhan-order-sender` | **synchronous invoke** | nothing: it sends the order through the order server and answers what Dhan said |
+| last at every quarter hour, about 80 s after it, 09:45–15:30, + the sweep after 15:35 (since 2026-12-30) | `intraday-data-loader` | **cron** (its own trio) | the three candle tables |
 | 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it writes nothing; since 2026-12-28 it also stops the order server |
 | on failure only | `error-notifier` | log subscription | Telegram |
 
-**Eleven schedules drive this flow, and three of them drive the same intraday
-cron.** `instrument-master-loader` monthly, `auth-dhan-broker` once per weekday
-(five schedules, 07:30 Monday to 08:30 Friday),
-`daily-market-sentiment` at 09:35 and again at 15:45 (the evening brief, since
-2026-11-23), and `intraday-data-loader`'s three
-EventBridge rules — an `-open` rule at 09:45, a quarter-hourly `-session` rule
-for 10:00 to 14:45, and a `-close` rule for 15:00 to 15:35. (The
-`intraday-fno-poller` trio, every five minutes from 09:36 to 15:31, is a
-separate reading. Since 2026-11-09 it hands each committed tick to
-`pattern-recorder` — see [its README](../intraday-fno-poller/README.md).)
-Everything else in the session is chained: the loader commits and invokes the
-sentiment function, which measures and invokes the classifier, which writes the
-judgement and invokes the detector, which logs. The manager is invoked by
-`pattern-recorder`, once per v2.1 alert, and routes on the alert's `day_trend`
+**The order at every quarter hour, since 2026-12-30** (Amar: "if there is run for
+15min sentiment it should happen before playbook run"): **1.** the sentiment and
+the day trend, **2.** the 5-minute run with the playbooks, **3.** the candle loader.
+The first starts 5 seconds after the quarter hour and its row is saved 32 to 40
+seconds after it. The second waits for that row, 60 seconds at most, and the
+playbooks run 65 to 78 seconds after it. The third starts at about 83 seconds and
+calls nothing. (Measured on the first three, 12:45 to 13:15.)
+
+**The schedules.** `instrument-master-loader` monthly, `auth-dhan-broker` once per
+weekday (five schedules, 07:30 Monday to 08:30 Friday), `daily-market-sentiment` at
+09:35 and again at 15:45 (the evening brief, since 2026-11-23), three each for the
+sentiment, the 5-minute reading and the candle loader, and the expiry-day playbook's
+three. Everything else in the session is chained: the sentiment measures and
+invokes the classifier, which writes the judgement; the 5-minute reading invokes
+`pattern-recorder`, which goes on through the risk manager (see
+[its README](../intraday-fno-poller/README.md)). The manager is invoked
+once per v2.1 alert, and routes on the alert's `day_trend`
 (no-trend alerts route nowhere since 2026-11-19). Since 2026-11-14 the recorder also hands it every
 tick, which goes to `TICK_PLAYBOOKS` (the sweep, and the 5 EMA short since 2026-12-20)
 whatever the regime. On an expiry day the risk manager leaves the trend and the sweep out (since 2026-12-26),
 so only the 5 EMA short is invoked. The expiry day's own playbook, `strategy-gamma-blast`, is not part of this chain: it has its
 own every-minute timer (since 2026-12-29) and calls the risk manager and the order manager itself.
 
-**Why chained rather than four crons.** Each step's input *is* the previous
-step's output. A cron on the sentiment function would have to guess how long
-the loader takes; a cron on the manager would have to read the snapshot back
-out of Postgres and decide what to do when it is not there yet. The completion
-of the write is the only honest trigger, so it is the trigger.
+**Why chained, and why one wait.** Each step's input *is* the previous step's
+output, so inside a chain the completion of a write is the trigger. The sentiment and
+the 5-minute reading are two chains with their own timers, because the second also
+runs at the other five-minute closes; at a quarter hour it looks in the table until
+the first one's row is there instead of guessing how long it takes.
 
 **Nothing in the chain can fail its caller.** Every invoke is `Event`, so a
 function finishing is never a claim that the next stage succeeded —
 `intraday-market-sentiment` finishing does not mean the classifier ran, and the
-detector finishing does not mean any playbook did. Each function has its own log
+recorder finishing does not mean any playbook did. Each function has its own log
 group and `error-notifier` reports from all of them.
 
 **The strategy plane keeps two records that never steer it.** `pattern-recorder`
@@ -447,11 +445,11 @@ alarm into a polite skip and hide the broken toggle — see
 [auth-dhan-broker](../auth-dhan-broker/README.md#there-is-deliberately-no-calendar-check-inside-the-session-functions).
 The weekend check stays, as a second line of defence for a manual invoke.
 
-## Snapshot, classification, turn and the playbook — on each of the 25 loader runs
+## Snapshot, classification and the playbooks
 
-No schedule anywhere in this chain. `intraday-data-loader` commits its candles
-and invokes `intraday-market-sentiment`, which MEASURES and invokes
-`market-classifier`, which JUDGES and invokes `pattern-detector`, which logs.
+Two chains since 2026-12-30. The first starts 5 seconds after every quarter hour:
+`intraday-market-sentiment` MEASURES and invokes `market-classifier`, which JUDGES.
+The second is the 5-minute reading; at a quarter hour it waits for the first one's row.
 Since 2026-11-09 16:04 `strategy-manager` is invoked by `pattern-recorder` on
 each v2.1 alert, on the poller's 5-minute clock, and routes. Since 2026-11-14 it is
 also handed every tick, which it sends to the sweep. **Since 2026-11-23 17:22 both pass
@@ -459,7 +457,7 @@ through `risk-manager` first**, and every trade step goes through `order-manager
 
 ```mermaid
 flowchart TD
-    START(["intraday-data-loader<br/><b>Event invoke</b>"]) --> FETCH
+    START(["its own timer<br/><b>5 s after every quarter hour</b>"]) --> FETCH
 
     FETCH["fetch 5-min bars, HISTORY_DAYS back<br/><i>one call: sma200 needs 200 bars,<br/>a session gives 75</i>"]
     FETCH --> NEWEST["<b>snapshot_ts = newest bar returned</b><br/><i>the FORMING one included</i>"]
@@ -475,10 +473,7 @@ flowchart TD
     CLSF --> SCORE["<b>market-classifier layer</b>, 5-min frame<br/>structure read + volatility veto, buildup;<br/>volatility = VIX move<br/>or the last 30 min &ge; 2.0&times; normal"]
     SCORE --> WRITE2[("intraday_sentiments<br/><i>regime, structure, buildup, day_trend</i>")]
 
-    WRITE2 --> PD["<b>pattern-detector</b> - Event invoke<br/><i>reads the future's candle_5min</i>"]
-    PD --> TURN{"abnormal-volume reversal<br/>+ buildup/OI confirm?"}
-    TURN -->|"no turn"| STAND(["stand down, log the reason"])
-    TURN -->|"confirmed turn"| TLOG(["log it<br/><i>log-only since 2026-11-09 16:04</i>"])
+    WRITE2 -.->|"at a quarter hour the poller<br/>waits for this row, 60 s at most"| POLL
     POLL(["intraday-fno-poller tick<br/><b>Event invoke</b>, every 5 min"]) --> REC["<b>pattern-recorder</b> v2.1, rules v2.4<br/><i>re-derive the session, upsert</i>"]
     REC --> PEV[("pattern_events")]
     REC --> ALERT{"new event at a key level<br/>that day_trend allows?"}
@@ -519,7 +514,6 @@ flowchart TD
     style RAISE fill:#7f1d1d,color:#fff
     style NONE fill:#78350f,color:#fff
     style DOWN fill:#78350f,color:#fff
-    style STAND fill:#78350f,color:#fff
     style TDOWN fill:#78350f,color:#fff
     style WRITE fill:#14532d,color:#fff
     style WRITE2 fill:#14532d,color:#fff
@@ -536,7 +530,7 @@ Ten things in that diagram are load-bearing:
 **`snapshot_ts` is the newest bar returned, forming one included.** At a 10:00
 run the bucket stamped 10:00 has just opened, so the row is stamped 10:00 and
 `spot` is the live price — and it joins directly to the `candle_5min` row the
-loader completes at 10:15. At 15:30 there is no 15:30 bucket, so the day's last
+loader completes after 10:15. At 15:30 there is no 15:30 bucket, so the day's last
 snapshot is stamped 15:25 with no special case. What is genuinely partial —
 that bar's own high, low and volume — is not read by anything.
 
@@ -659,7 +653,7 @@ at all. Until 2026-11-23 each such event also went to Telegram. That send is rem
 2026-11-23 23:33), so the phone gets the playbooks' trade messages, not the raw alerts.
 The manager is handed the latest 15-min snapshot, so it routes on that
 snapshot's `day_trend`. Before 2026-11-09 the gate was `pattern-detector`'s
-confirmed turn, which is now log-only; see
+confirmed turn (that function was deleted on 2026-12-30); see
 [pattern-recorder](../pattern-recorder/README.md).
 
 **Trend days route on `day_trend`, not on the registry** (since 2026-11-09 22:37).
@@ -700,7 +694,6 @@ flowchart LR
     F4["intraday-data-loader"] --> LG4[/"log group"/]
     F5["intraday-market-sentiment"] --> LG5[/"log group"/]
     F6["market-classifier"] --> LG6[/"log group"/]
-    F7["pattern-detector"] --> LG7[/"log group"/]
     F8["strategy-manager"] --> LG8[/"log group"/]
     F9["strategy-range-liquidity-sweep"] --> LG9[/"log group"/]
     F10["pattern-recorder"] --> LG10[/"log group"/]
@@ -712,7 +705,7 @@ flowchart LR
     F16["strategy-gamma-blast"] --> LG16[/"log group"/]
     F17["dhan-order-sender"] --> LG17[/"log group"/]
 
-    LG1 & LG2 & LG3 & LG4 & LG5 & LG6 & LG7 & LG8 & LG9 & LG10 & LG11 & LG12 & LG13 & LG14 & LG15 & LG16 & LG17 -->|"subscription filter<br/>?ERROR ?Traceback<br/>?Task timed out<br/>?Unable to import"| EN["error-notifier"]
+    LG1 & LG2 & LG3 & LG4 & LG5 & LG6 & LG8 & LG9 & LG10 & LG11 & LG12 & LG13 & LG14 & LG15 & LG16 & LG17 -->|"subscription filter<br/>?ERROR ?Traceback<br/>?Task timed out<br/>?Unable to import"| EN["error-notifier"]
     EN --> TG(["Telegram"])
     EN -.->|"never subscribe<br/>its own log group"| EN
 
@@ -729,13 +722,13 @@ trigger itself, and loop. The handler refuses payloads from its own log group so
 the mistake is inert rather than expensive.
 
 **Subscribing every log group is not optional for the chained plane.** Every
-downstream function — `market-classifier`, `pattern-detector`, the manager and
+downstream function — `market-classifier`, `pattern-recorder`, the managers and
 the playbooks — is invoked asynchronously, so nothing upstream fails when they
 do: `intraday-market-sentiment` returning success says only that its row was
 written and the invoke was accepted. Their own log groups are the only place
 their failures appear. An unsubscribed `market-classifier` would stop the whole
-chain below it and no alarm would fire anywhere. (All 17 groups in the diagram are
-subscribed, checked 2026-12-29. `strategy-trend-pullback`'s has been since it
+chain below it and no alarm would fire anywhere. (All 16 groups in the diagram are
+subscribed, checked 2026-12-30. `strategy-trend-pullback`'s has been since it
 was created, 2026-11-09 22:33; `order-manager`'s since 2026-11-22 and `risk-manager`'s
 since 2026-11-23, each from its creation; `strategy-five-ema-short`'s since 2026-12-20, right after its first test;
 `strategy-gamma-blast`'s and `dhan-order-sender`'s since 2026-12-29.) A failed `order-manager` call raises in

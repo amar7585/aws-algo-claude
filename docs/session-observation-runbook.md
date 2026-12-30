@@ -8,9 +8,8 @@ manual workflow for the observation-only phase — validate what Amar spotted ag
 captured data + futures OI, then hand-log it to `algo.session_observations`.
 
 **Phase.** Observation-only. Nothing is auto-traded.
-- A pattern-detector Lambda is deployed but **log-only** (writes no table); we still
-  hand-log observations here.
-- Its v2, `pattern-recorder` (live since 2026-11-06), records candle
+- We hand-log observations here.
+- `pattern-recorder` (live since 2026-11-06) records candle
   patterns at levels to `algo.pattern_events`. That is **the machine's** read,
   useful as a cross-check in step 4.
 - The sweep playbook records its own alert register to `algo.playbook_alerts` (live since
@@ -162,8 +161,8 @@ deferral): **annotate the nearest level + distance** in the note, don't hard-dro
     columns - see "Amar's chart marks" below - not in these three.
   - Rows 12–16 (2026-11-16 → 11-19) hold Amar's own marks, from before this change; row 17
     (2026-11-20) on holds the machine's.
-- `notes` — the full two-clock read, levels + distances, raw numbers, any live
-  pattern-detector cross-check, where the machine's alert / entry came from and how it compares
+- `notes` — the full two-clock read, levels + distances, raw numbers, any
+  `pattern_events` cross-check, where the machine's alert / entry came from and how it compares
   with Amar's chart, and the sweep register (query 3).
 
 ## Amar's chart marks (since 2026-12-09)
@@ -251,8 +250,7 @@ Response arrays: `open/high/low/close/volume/timestamp/open_interest`; timestamp
    Read every mark on it ("Amar's chart marks").
 2. Confirm the Neon project id; run queries 1 & 2 for today; confirm the active `fut_security_id`.
 3. Two-clock read + level proximity for each pattern.
-4. Cross-check the live pattern-detector's decision if useful, and, once pattern-recorder is
-   live, what v2 recorded around the event: `algo.pattern_events` for that day,
+4. Cross-check what pattern-recorder recorded around the event: `algo.pattern_events` for that day,
    `trigger_ts` within ~15 min of `event_ts`. Run query 3, and take the machine's alert / entry
    from the sweep register or the trend playbook's candidate.
 5. Identification check ("Amar's chart marks"): did the checks pick out his trades, near his
@@ -294,6 +292,5 @@ Response arrays: `open/high/low/close/volume/timestamp/open_interest`; timestamp
   3 failed (rows 2, 12 and 18).
 
 Standing plan: keep hand-logging each session until the rules are clear enough to automate.
-- The detector is deployed log-only.
-- Its v2 recorder is live and is checked against these rows: 7 of the first 9 matched in the
+- `pattern-recorder` is live and is checked against these rows: 7 of the first 9 matched in the
   replay (`pattern-recorder/v2-phase-a-replay.md`; most of those 9 were among the rows deleted 2026-12-09).

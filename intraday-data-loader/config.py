@@ -60,11 +60,15 @@ INTERVAL_TABLES = {
     60: "algo.candle_1hr",
 }
 
-# THE SCHEDULE IS EVERY 15 MINUTES, 10:00 TO 15:30, PLUS A 15:35 SWEEP.
+# EVERY 15 MINUTES, AFTER THE PLAYBOOKS, PLUS A SWEEP AFTER 15:35 (2026-12-30):
 #
-# This is the only cron in the intraday plane. It fires, commits, and invokes
-# intraday-market-sentiment, which invokes strategy-manager, which invokes the
-# playbooks - so these run times are the whole plane's run times.
+#   -open     cron(47 9 ? * MON-FRI *)              for 09:45
+#   -session  cron(1/15 10-14 ? * MON-FRI *)        for 10:00 ... 14:45
+#   -close    cron(1,16,32,36 15 ? * MON-FRI *)     for 15:00, 15:15, 15:30, 15:35
+#
+# EventBridge fires 20-50 s into the minute, so a run starts about 80 s after its
+# quarter hour, when the sentiment and the playbooks are done with Dhan. 09:47 and
+# 15:32, because the five-minute run of 09:45 and 15:30 starts a minute later.
 #
 # EVERY-15 STILL COLLECTS EVERY 5-MINUTE BAR. intervals_due() asks which
 # intervals are due from (now - 09:15) mod I, and the fetch window is a RANGE
@@ -82,39 +86,6 @@ CLOSING_SWEEP = datetime.time(15, 35)
 # only just closed - or not quite. With no later run they would sit PARTIAL in
 # the database forever, quietly corrupting any end-of-day read. One extra run
 # at 15:35 fetches all three intervals and finalises them.
-#
-# It is also the run that gives the day its final snapshot: by 15:35 there is
-# no 15:30 bucket, so intraday-market-sentiment stamps 15:25 and simply
-# overwrites what the 15:30 run wrote under the same key.
-
-# --------------------------------------------------------------------------
-# The sentiment chain
-#
-# Once the candles are committed this function invokes
-# intraday-market-sentiment - see dispatch.py for why the loader starts the
-# chain rather than each function carrying its own cron.
-#
-# UNSET MEANS OFF. With no name configured nothing is dispatched and a log line
-# says so, which lets this ship with no behavioural change at all: the chain is
-# switched on by setting one variable once both sides are deployed.
-#
-# Setting it also needs one IAM change - this function's execution role must
-# allow lambda:InvokeFunction on the sentiment function's ARN, and NOT on a
-# wildcard. Both console-generated roles in this account are scoped to a single
-# ARN and fail SILENTLY when borrowed; see CLAUDE.md.
-# --------------------------------------------------------------------------
-INTRADAY_SENTIMENT_FUNCTION_NAME = os.environ.get(
-    "INTRADAY_SENTIMENT_FUNCTION_NAME", ""
-)
-
-# Asynchronous, and the choice is load-bearing. This function returning is not
-# a claim that the snapshot succeeded - the sentiment function has its own log
-# group and error-notifier reports its failures from there. A synchronous
-# invoke would fold the snapshot's runtime, its Dhan calls and its two chain
-# fetches into this function's timeout.
-INTRADAY_SENTIMENT_INVOCATION_TYPE = os.environ.get(
-    "INTRADAY_SENTIMENT_INVOCATION_TYPE", "Event"
-)
 
 # --------------------------------------------------------------------------
 # Tunables
@@ -131,10 +102,9 @@ MAX_WINDOW_DAYS = 90
 # bars - and 90 days back reaches its thin far-month period, where Dhan returns
 # bars off the 09:15 grid. Measured 2026-09-30, the first session on
 # NIFTY-OCT2026-FUT: the 90-day window held a 5-minute bar stamped 2026-08-12
-# 09:16, assert_alignment raised on every run, and since the chain is dispatched
-# only after the future commits, nothing downstream ran from 09:45 to 12:00.
-# 3 days fetched 187 5-minute bars, none off the grid. pattern-detector, the
-# only reader of the stored future bars, needs 40 (FUT_BARS_LOOKBACK).
+# 09:16, assert_alignment raised on every run, and since the loader then started
+# the sentiment, nothing downstream ran from 09:45 to 12:00.
+# 3 days fetched 187 5-minute bars, none off the grid.
 FUTURES_COLD_START_DAYS = int(os.environ.get("FUTURES_COLD_START_DAYS", "3"))
 
 # Rate limits are tighter than Dhan's documented 5/s: six unpaced calls earned

@@ -23,7 +23,7 @@ BEGIN;
 -- sentiments row per snapshot, written in that order by two functions
 -- (intraday-market-sentiment measures and invokes market-classifier, which
 -- classifies). Splitting the judgement out is what lets the classifier be its
--- own function and pattern-detector read the decision without re-deriving it.
+-- own function and pattern-recorder read the decision without re-deriving it.
 --
 -- ONE RULE SET, BOTH FRAMES. The layer's classify() that fills this is the same
 -- one daily-market-sentiment runs on daily candles, so a row here and a daily

@@ -4,12 +4,14 @@ Market Classifier - AWS Lambda function
 Turns one MEASUREMENT snapshot into JUDGEMENT: reads the algo.intraday_fno_data
 row intraday-market-sentiment just wrote (handed over in the invoke payload),
 scores it with the shared market-classifier layer, derives the futures-OI
-buildup, writes algo.intraday_sentiments, and invokes pattern-detector.
+buildup and writes algo.intraday_sentiments.
 
 NOT ON A CRON. intraday-market-sentiment invokes this once it has written its
 measurement row - the completion of that write is the only honest trigger, so
 there is no schedule here and no race with the writer. The chain is
-    loader -> intraday-market-sentiment -> this -> pattern-detector -> strategy-manager
+    intraday-market-sentiment -> this
+It invokes nothing (since 2026-12-30): intraday-fno-poller waits for this row at
+every quarter hour before it runs the playbooks.
 
 ONE RULE SET, BOTH FRAMES. classify() here is the SAME layer function
 daily-market-sentiment runs on daily candles. This function assembles the
@@ -29,11 +31,10 @@ day_trend - up | down | none - from a level rule on the index's closed candles
 separate answer, not an input to the score. See trend.py.
 
 Modules:
-    config.py    tunables and the pattern-detector wiring
+    config.py    tunables
     inputs.py    assembling classify()'s inputs, and the buildup label
     trend.py     the day trend
     db.py        Neon access, the judgement-row write
-    dispatch.py  handing the judgement to pattern-detector
 
 connect(), now_epoch and the IST helpers come from the neon-access layer; the
 scoring rules from the market-classifier layer.
@@ -46,7 +47,6 @@ import time
 from neon_access import connect, ist_datetime, now_epoch, read_neon_connection_string
 
 from db import write_sentiment
-from dispatch import dispatch_to_pattern_detector
 from inputs import buildup, classify_snapshot
 from trend import day_trend
 
@@ -153,16 +153,12 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
         except Exception:
             pass
 
-    # Write, then invoke - a failed dispatch raises with the row already
-    # committed, and the upsert makes a retry rewrite the identical row.
-    dispatched = dispatch_to_pattern_detector(row, fno, instrument, daily)
-
     elapsed = time.monotonic() - started
     logger.info(
         "done in %.2fs: snapshot %s structure %s regime %s buildup %s "
-        "day_trend %s - dispatched to %s",
+        "day_trend %s",
         elapsed, ist_datetime(snapshot_ts).strftime("%Y-%m-%d %H:%M"),
-        row["structure"], row["regime"], row["buildup"], row["day_trend"], dispatched,
+        row["structure"], row["regime"], row["buildup"], row["day_trend"],
     )
     return {
         "status": "success",
@@ -173,6 +169,5 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
         "volatility": row["volatility"],
         "buildup": row["buildup"],
         "day_trend": row["day_trend"],
-        "dispatched_to": dispatched,
         "elapsed_seconds": round(elapsed, 2),
     }

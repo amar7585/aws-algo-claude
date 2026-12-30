@@ -31,6 +31,20 @@ logger = logging.getLogger()
 
 SNAPSHOT_TABLE = "algo.fno_5m_snapshot"
 LEG_TABLE = "algo.fno_5m_leg"
+SENTIMENTS_TABLE = "algo.intraday_sentiments"
+
+
+def sentiment_saved(conn, security_id, instrument_type, snapshot_ts):
+    """Is the 15-minute judgement of this quarter hour in the table?"""
+    cursor = conn.cursor()
+    cursor.execute(
+        f"SELECT 1 FROM {SENTIMENTS_TABLE} WHERE security_id = %s "
+        f"AND instrument_type = %s AND snapshot_ts = %s",
+        (str(security_id), str(instrument_type), int(snapshot_ts)),
+    )
+    found = cursor.fetchone() is not None
+    conn.commit()
+    return found
 
 
 def _expiry_columns(prefix):

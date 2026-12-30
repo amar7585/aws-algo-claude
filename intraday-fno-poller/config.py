@@ -88,6 +88,15 @@ START_AFTER_CLOSE_SECONDS = 5
 TIMER_LEAD_SECONDS = 60         # a timer this close before a mark waits for it
 NEW_BAR_READS = 3               # tries until Dhan shows the candle that has just begun
 
+# AT A QUARTER HOUR THE PLAYBOOKS COME AFTER THE SENTIMENT (Amar 2026-12-30). The
+# run waits until market-classifier has saved this quarter hour's row (about 35 s
+# after the close) and only then takes its own reading. If the row is not there
+# SENTIMENT_WAIT_SECONDS after the close it goes on with the last saved one and
+# logs an ERROR: an open trade must not miss its exit.
+SENTIMENT_EVERY_SECONDS = 900
+SENTIMENT_WAIT_SECONDS = 60
+SENTIMENT_LOOK_SECONDS = 1
+
 # THERE IS NO 15:26 RUN. Every run after 15:25 sees 15:25 as its newest bar
 # (there is no 15:30 bar), so 15:26 and 15:31 would both stamp snapshot_ts
 # 15:25 and the later one would overwrite the earlier. 15:31 is the one kept:

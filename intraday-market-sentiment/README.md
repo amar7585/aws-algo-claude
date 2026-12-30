@@ -10,8 +10,8 @@ store (regime, structure, buildup, day_trend) is no longer here: it moved to
 
 | | |
 |---|---|
-| Schedule | **none** — invoked by `intraday-data-loader` once its candles are committed, 25×/day |
-| Invocations | **25** per trading day |
+| Schedule | its own three rules, **5 seconds after every quarter hour** 09:45–15:15 and in the 15:30 minute (since 2026-12-30; before that invoked by `intraday-data-loader`) — see [Deployment](#deployment-shape) |
+| Invocations | **24** per trading day |
 | Writes | `algo.intraday_fno_data`, `algo.option_chain_snapshot` |
 | Reads | `algo.instrument_master`, `algo.index_constituents`, its own previous row, today's daily read, and today's `algo.intraday_width_profile` (since 2026-11-12) |
 | Instruments | NIFTY (`13`/`INDEX`), INDIA VIX (`21`/`INDEX`), the current-month future, and the NIFTY 500 roster for breadth |
@@ -37,13 +37,13 @@ judged against.
 
 ## The snapshot uses the candle that is still forming
 
-Runs follow the loader at 09:45, 10:00 … 15:30 plus the 15:35 sweep. At each
+Runs start 5 s after 09:45, 10:00 … 15:15, and at 15:30. At each
 quarter hour a 5-minute candle has *just opened*, and the snapshot describes
 that one (`sentiment.newest_bar`, since 2026-09-13; before that it was the last
 finished candle). So the row carries the live price, and it joins straight to
 the `candle_5min` row with the same stamp, which `intraday-data-loader`
-completes at its next run. The 15:30 and 15:35 runs find no 15:30 candle and
-describe the finished 15:25 one.
+completes at its next run. The 15:30 run finds no 15:30 candle and describes the
+finished 15:25 one.
 
 A snapshot row is not corrected later, so what it takes from an unfinished
 candle matters:
@@ -386,23 +386,34 @@ end, so failing early is clearer.
 
 ## Deployment shape
 
-**No schedule.** The three EventBridge Scheduler rules this function used to
-carry — `cron(35,50 9 …)`, `cron(5,20,35,50 10-14 …)`, `cron(5,20,35 15 …)` —
-were deleted on 2026-09-13. `intraday-data-loader` invokes this function once
-its candles are committed, so the loader's cron is the whole plane's cron:
+**First at every quarter hour, since 2026-12-30 (deployed 12:37 IST).** Amar 2026-12-30: *"if there is run for 15min sentiment it should happen before playbook run right it should depend on that not the indivual entity"*.
+Three EventBridge Scheduler rules, 24 runs a trading day, `Asia/Kolkata`, no flexible window, no retry, each with the input
+`{"scheduled_at": "<aws.scheduler.scheduled-time>"}`:
 
 ```
-cron(45 9 ? * MON-FRI *)                09:45                        1
-cron(0,15,30,45 10-14 ? * MON-FRI *)    10:00 … 14:45            20
-cron(0,15,30,35 15 ? * MON-FRI *)       15:00, 15:15, 15:30, 15:35  4
+-open     cron(44,59 9 ? * MON-FRI *)              09:45, 10:00
+-session  cron(14,29,44,59 10-14 ? * MON-FRI *)    10:15 … 15:00
+-close    cron(14,30 15 ? * MON-FRI *)             15:15, and 15:30
 ```
 
-25 runs a trading day. The handler keeps its outside-session guard anyway, as a
-second line of defence against a manual invocation — not as the mechanism.
+- **The wait.** EventBridge promises only the minute, so a timer is set for the minute **before** the quarter hour and the run waits until 5 s after it
+  (`handler.wait_for_close`, the same rule as [the poller's](../intraday-fno-poller/README.md#5-seconds-after-the-close)). A Lambda retry carries
+  the same `scheduled_at` and does not wait for the next one.
+- **The new candle.** The row must carry the quarter hour's own stamp, because the poller waits for exactly that row. If Dhan does not show the candle
+  yet it is read again, 3 times at most; then the run fails.
+- **15:30** starts inside its own minute as before: no candle begins there and no playbook waits.
+- **What follows:** `market-classifier` saves the judgement about 33 s after the quarter hour. The poller waits for it, then the playbooks run; the
+  candle loader comes last.
+- **Code** `aYgewr05…`, rollback version 1 = `xTZeJSPc…` (with the loader's old code, crons and permission).
+- Until 2026-12-30 the loader invoked this function once its candles were committed (from 2026-09-13; before that it had its own crons). There was a
+  25th call, from the 15:35 sweep, which the session guard turned away every day.
 
-Its execution role needs `lambda:InvokeFunction` on **`strategy-manager`'s ARN**
-and nothing wider, and `STRATEGY_MANAGER_FUNCTION_NAME` must be set or the
-chain stays dark and says so in the log.
+The handler keeps its outside-session guard as a second line of defence against a manual invocation.
+
+Its execution role needs `lambda:InvokeFunction` on **`market-classifier`'s ARN**
+and nothing wider, and `CLASSIFIER_FUNCTION_NAME` must be set or the chain stays
+dark and says so in the log. The timers have their own role,
+`EventBridge-Scheduler-intraday-market-sentiment`, which may invoke this function only.
 
 ### Two IAM roles, both dedicated — and why reusing the loader's failed
 

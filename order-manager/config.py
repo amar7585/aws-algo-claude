@@ -95,7 +95,10 @@ BUY_WAIT_SECONDS = 10           # then the buy is cancelled and there is no trad
 # nothing. IT FOLLOWS THE POLLER'S TIMER (intraday-fno-poller/config.py): a run that starts 5 s after the close gets here
 # 30-45 s after it, Lambda's first retry 60 s after a failure. The day's first three runs still start a minute later:
 # 125-140 s after the close (60 paper trades).
+# At a quarter hour the playbooks wait for the sentiment (intraday-fno-poller/config.py): 65-75 s after the close, up to
+# about 100 s when the sentiment does not come; a retry is 125 s or later.
 BUY_MAX_AGE_SECONDS = 80
+BUY_MAX_AGE_QUARTER_HOUR_SECONDS = 120
 BUY_MAX_AGE_FIRST_RUNS_SECONDS = 165
 FIRST_RUNS_LAST_CLOSE = datetime.time(9, 45)
 SALE_WAIT_SECONDS = 3           # then the bid is read again and the sale's price follows it down

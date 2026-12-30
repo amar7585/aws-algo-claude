@@ -77,16 +77,27 @@ SESSION_END = datetime.time(15, 30)
 # The opening range: bars stamped 09:15, 09:20 and 09:25, i.e. 09:15-09:30.
 ORB_END = datetime.time(9, 30)
 
-# THIS FUNCTION HAS NO SCHEDULE. intraday-data-loader is the only thing on a
-# cron in the intraday plane; it invokes this function once its candles are
-# committed, so the run times below are the loader's - 09:45, 10:00 ... 15:30,
-# plus the 15:35 closing sweep. FIRST_RUN and LAST_RUN are a second line of
-# defence against a manual invocation, not the mechanism.
+# ITS OWN TIMERS, 24 RUNS A DAY, FIRST AT EVERY QUARTER HOUR (Amar 2026-12-30:
+# sentiment, then the playbooks, then the candle loader). EventBridge promises
+# only the minute, so a timer is set for the minute BEFORE the quarter hour and
+# the run waits for the rest (handler.wait_for_close), as intraday-fno-poller:
 #
-# FIRST_RUN MUST TRACK THE LOADER'S FIRST CRON. The loader fires at 09:45
-# (schedule intraday-data-loader-open) and invokes this function; a FIRST_RUN
-# later than that would reject the invoke as "outside session" and the whole
-# snapshot -> classifier -> ... chain would silently skip that tick.
+#   -open     cron(44,59 9 ? * MON-FRI *)           09:45, 10:00
+#   -session  cron(14,29,44,59 10-14 ? * MON-FRI *) 10:15 ... 15:00
+#   -close    cron(14,30 15 ? * MON-FRI *)          15:15, and 15:30
+#
+# each with the input {"scheduled_at": "<aws.scheduler.scheduled-time>"}. The
+# 15:30 run starts inside its own minute, as it always did: the market has
+# closed, no candle begins at 15:30 and no playbook waits for its row.
+# There is no 15:35 run: until 2026-12-30 the loader's closing sweep invoked one
+# and LAST_RUN turned it away every day.
+START_AFTER_CLOSE_SECONDS = 5
+TIMER_LEAD_SECONDS = 60          # a timer this close before a mark waits for it
+RUN_INTERVAL_SECONDS = 900
+NEW_BAR_READS = 3                # tries until Dhan shows the candle that has just begun
+
+# FIRST_RUN and LAST_RUN are a second line of defence against a manual
+# invocation. FIRST_RUN must not be later than the first timer's quarter hour.
 FIRST_RUN = datetime.time(9, 45)
 LAST_RUN = datetime.time(15, 35)
 
@@ -128,11 +139,8 @@ RECENT_RANGE_BARS = int(os.environ.get("RECENT_RANGE_BARS", "6"))
 # daily-market-sentiment - see layers/market-classifier/README.md. Only the
 # amount of history to feed them is this function's business.
 #
-# THIS FUNCTION STILL FETCHES ITS OWN CANDLES. It does not read candle_5min,
-# even though intraday-data-loader has just written it and invoked this
-# function. A snapshot row is never revisited, so a stale input here is wrong
-# forever; the loader having run is not proof that its write covered the bar
-# this snapshot describes.
+# THIS FUNCTION FETCHES ITS OWN CANDLES. It does not read candle_5min, which
+# intraday-data-loader brings up to date only after this run.
 # --------------------------------------------------------------------------
 # sma200 on the 5-minute frame needs 200 closed bars. A session is 75 five
 # minute bars, so 200 bars is under three sessions - but weekends and holidays
@@ -179,8 +187,8 @@ RAW_STRIKES_PER_SIDE = int(os.environ.get("RAW_STRIKES_PER_SIDE", "2"))
 # Once the measurement row is written this function invokes market-classifier
 # with it, because the classifier's input IS this snapshot and the completion
 # of the write is the only honest trigger for it - see dispatch.py. The
-# classifier scores the row, writes algo.intraday_sentiments and invokes
-# pattern-detector, which gates strategy-manager.
+# classifier scores the row and writes algo.intraday_sentiments, which is what
+# intraday-fno-poller waits for before the playbooks run.
 #
 # UNSET MEANS OFF, and that is the point. With no name configured nothing is
 # dispatched and a log line says so, which lets this ship with no behavioural

@@ -5,7 +5,7 @@ the current-month NIFTY future, through the trading session.
 
 | | |
 |---|---|
-| Schedule | every **15** min 09:45–15:30 + a 15:35 sweep, `Asia/Kolkata` — three rules, 25 runs a day. **The only cron in the intraday plane**: it invokes `intraday-market-sentiment`, which chains to `market-classifier` → `pattern-detector` → `strategy-manager`. See [Deployment](#deployment-shape) |
+| Schedule | after every quarter hour 09:45–15:30, **behind the sentiment and the playbooks** (since 2026-12-30), + a sweep after 15:35, `Asia/Kolkata` — three rules, 25 runs a day. It invokes nothing. See [Last at every quarter hour](#last-at-every-quarter-hour) and [Deployment](#deployment-shape) |
 | Invocations | **25** per trading day |
 | Writes | `algo.candle_5min`, `algo.candle_15min`, `algo.candle_1hr` |
 | Reads | `algo.instrument_master` |
@@ -17,21 +17,38 @@ raises if it cannot. The daily read stays in
 [daily-market-sentiment](../daily-market-sentiment/README.md), which owns
 `candle_daily` and does not touch these three tables.
 
+## Last at every quarter hour
+
+**Since 2026-12-30 (deployed 12:37 IST).** Amar 2026-12-30: *"if there is run for 15min sentiment it should happen before playbook run right it should depend on that not the indivual entity"*. The order at every quarter hour is:
+
+1. [`intraday-market-sentiment`](../intraday-market-sentiment/README.md) and `market-classifier` — the sentiment and the day trend;
+2. [`intraday-fno-poller`](../intraday-fno-poller/README.md), which waits for that row, then `pattern-recorder` and the playbooks;
+3. this function, about 80 s after the quarter hour.
+
+Until then it ran first and invoked the sentiment. It can run last because nothing that trades reads today's candles from its tables: the sentiment,
+the recorder and the playbooks take them from Dhan in the same run. Their readers are the evening brief (15:45), later sessions and replays.
+A failed loader run no longer stops the sentiment.
+
+- **Code** `Cud32KTd…` (`dispatch.py` and `INTRADAY_SENTIMENT_FUNCTION_NAME` are gone, and the role lost `invoke-intraday-sentiment`).
+- **Rollback:** version 1 = `XrB259oA…`, with the old crons, that variable and that permission, **together with** the sentiment's timers removed and
+  `intraday-fno-poller` version 2 (it waits for the sentiment's row).
+
 ## Which intervals a run fetches
 
 One rule decides it:
 
 > fetch interval **I** when `(run time − 09:15)` is a whole multiple of **I** minutes
 
-| Run | Fetches |
+| The run for | Fetches |
 |---|---|
 | 09:45, 10:00, 10:30, 10:45, … — every quarter hour that is not `H:15` | 5-min, 15-min |
 | 10:15, 11:15, 12:15, 13:15, 14:15, 15:15 | 5-min, 15-min, 60-min |
 | **15:35** (closing sweep) | all three, always |
 | an off-grid manual invoke, 10:07 say | 5-min — the fallback, so an ad-hoc call still does something |
 
-On the deployed quarter-hour cron every scheduled run is a multiple of 5 and
-15, so the 5-min-only case never arises except on a hand-made invocation.
+A run belongs to the 5-minute mark it follows: the one at 10:01 is 10:00's (since
+2026-12-30). So on the deployed crons the 5-min-only case never arises except on a
+hand-made invocation.
 
 The rule is written this way rather than as a table of trigger times because it
 derives from the bucket boundaries instead of restating them — if the two ever
@@ -130,10 +147,9 @@ bars, so the first run after each expiry cold-starts the new contract. 90 days
 back reaches its thin far-month period, and Dhan's bars there are not always on
 the 09:15 grid. Measured 2026-09-30, the first session on `NIFTY-OCT2026-FUT`:
 the 90-day window held a 5-minute bar stamped `2026-08-12 09:16`,
-`assert_alignment` raised on every run, and because the chain is dispatched only
-after the future commits, nothing downstream ran from 09:45 to 12:00. The 3-day
-window fetched 187 5-minute bars, none off the grid. The only reader of the
-stored future bars is `pattern-detector`, which needs 40.
+`assert_alignment` raised on every run, and because this function then started the
+sentiment after the future's commit, nothing downstream ran from 09:45 to 12:00.
+The 3-day window fetched 187 5-minute bars, none off the grid.
 
 A cold start begins mid-day on a past day, and that is clean: on a past day Dhan
 omits the bar at `fromDate` rather than shortening it.
@@ -257,7 +273,7 @@ the check.
 
 Kept deliberately (Amar, 2026-11-09). Downstream readers treat the weekend
 session as an ordinary one. On 11-09, `daily-market-sentiment` and
-`pattern-detector` took Sunday as the previous session.
+`pattern-detector` (deleted 2026-12-30) took Sunday as the previous session.
 
 ## Layout
 
@@ -399,17 +415,14 @@ a long handler has silently truncated before.
 Schedules, both `Asia/Kolkata` with the flexible window off:
 
 ```
-cron(45 9 ? * MON-FRI *)                          09:45          1 run
-cron(0,15,30,45 10-14 ? * MON-FRI *)              10:00–14:45   20 runs
-cron(0,15,30,35 15 ? * MON-FRI *)                 15:00–15:35    4 runs
+cron(47 9 ? * MON-FRI *)                          for 09:45           1 run
+cron(1/15 10-14 ? * MON-FRI *)                    for 10:00–14:45    20 runs
+cron(1,16,32,36 15 ? * MON-FRI *)                 for 15:00–15:35     4 runs
 ```
 
-25 between them, the last being the closing sweep. The obvious single
-`cron(0,15,30,45 10-15 ? * MON-FRI *)` is **wrong**: it keeps firing to 15:45,
-past the close, and still misses 15:35. Splitting at the hour boundary is what
-makes the last run land exactly on 15:35. Hours 10–14 are complete quarter
-hours; hour 15 stops early and needs its 15:35 sweep, so its minutes are
-spelled out.
+25 between them, the last being the closing sweep. EventBridge fires 20–50 s into the minute, so a run starts about 80 s after its quarter hour (83 s on the first three).
+09:47 and 15:32 are a minute later than the others because the poller's 09:45 and 15:30 runs are. One cron over 10–15 would keep firing past the
+close and miss the 15:35 sweep, so hour 15 is spelled out.
 
 Deployed as `intraday-data-loader-session` and `intraday-data-loader-close`,
 each with **its own execution role**. Reusing another schedule's role does not

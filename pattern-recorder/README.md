@@ -146,7 +146,7 @@ every 5 min:  intraday-fno-poller ─(writes its 5-min row, then)─Event─► 
                    `index_bars` since 2026-11-09, for strategy-trend-pullback)
                    no Telegram since 2026-11-23
 
-every 15 min: loader → sentiment → market-classifier (day_trend) → pattern-detector (v1, log only)
+every quarter hour, first: sentiment → market-classifier (day_trend); the poller waits for that row (since 2026-12-30)
 ```
 
 **Timing since 2026-12-30 11:10 IST:** the poller starts 5 s after a close, and this run ended 36 s after it on the first tick
@@ -332,13 +332,13 @@ a wildcard. See CLAUDE.md on the silent borrowed-role trap.
    commit `2436f34`) and daily-market-sentiment version 4's with it. v2.3 rows stay in the table.
 5. Back to rules v2.1 (B1 as it was): redeploy `QUDQcd…` (the zip at commit `c6e26f0`).
    v2.2 rows stay in the table beside the v2.1 ones.
-6. Back to v2.0:
+6. Back to v2.0 - `pattern-detector` was deleted on 2026-12-30, so it would first have to be created again from commit `121c957`:
    - redeploy the v2.0 zip `NWQC5zzS…` (commit `00b09bf`);
    - re-create `invoke-pattern-recorder` on `pattern-detector-role` first (removed
      2026-11-19; the document is in [iam/](iam/README.md)), then set the detector's
      `PATTERN_RECORDER_FUNCTION_NAME` again;
    - re-create `invoke-strategy-manager` on `pattern-detector-role` (removed 2026-11-19;
-     the document is in [pattern-detector/iam/](../pattern-detector/iam/pattern-detector-role.invoke-strategy-manager.json)),
+     the document is in `pattern-detector/iam/` at commit `121c957`),
      then set its `TELEGRAM_ENABLED=on` and `STRATEGY_MANAGER_FUNCTION_NAME` again, so v1
      sends as before.
 7. Delete this function and its role; `DROP TABLE algo.pattern_events`.

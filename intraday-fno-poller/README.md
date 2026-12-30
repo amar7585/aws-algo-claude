@@ -18,9 +18,9 @@ every snapshot now holds exactly 10. See [Schedule](#schedule) and
 
 | | |
 |---|---|
-| Schedule | three rules, `Asia/Kolkata`, **71 runs a day**, 67 of them **5 seconds after a five-minute close** since 2026-12-30 11:10 IST; the first three and 15:31 in the minute after it; none at 15:26 — see [Schedule](#schedule) |
+| Schedule | three rules, `Asia/Kolkata`, **71 runs a day**, 67 of them **5 seconds after a five-minute close** since 2026-12-30 11:10 IST; the first three and 15:31 in the minute after it; none at 15:26 — see [Schedule](#schedule). **At a quarter hour it first waits for the sentiment** (since 2026-12-30 12:37) |
 | Writes | `algo.fno_5m_snapshot`, `algo.fno_5m_leg` — one transaction |
-| Reads | `algo.instrument_master`, and its own previous row |
+| Reads | `algo.instrument_master`, its own previous row, and at a quarter hour whether that quarter hour's `algo.intraday_sentiments` row is there |
 | Invokes / invoked by | invoked by nothing. **Since 2026-11-09 13:52:** as its LAST step it hands each committed tick to `pattern-recorder` v2.1 (`Event`, `recorder.py`), behind `PATTERN_RECORDER_FUNCTION_NAME` (unset = off). See [The hand-off to pattern-recorder](#the-hand-off-to-pattern-recorder) |
 | Instruments | NIFTY (`13`/`INDEX`), the current-month future, resolved at run time |
 | Runtime | Python 3.14, zip package, 9 modules (`recorder.py` added 2026-11-09), pure Python |
@@ -31,8 +31,7 @@ every snapshot now holds exactly 10. See [Schedule](#schedule) and
 
 Dhan serves only a **live** option chain — there is no historical-chain endpoint —
 so a five-minute reading not taken today cannot be recovered tomorrow. The 15-minute
-chain (loader → `intraday-market-sentiment` → classifier → detector → manager) keeps
-running unchanged; this stores the in-between readings so a five-minute OI and volume
+row (`intraday-market-sentiment` → `market-classifier`) is separate; this stores the in-between readings so a five-minute OI and volume
 move can later be compared against a 15-minute reference at key levels.
 
 **Phase 1 stores only.** It classifies nothing, scores nothing, reads no daily row,
@@ -121,14 +120,32 @@ EventBridge promises only the minute: the old timer, one minute after the close,
   of the future was final in every field (OHLC, volume, OI) and the new candle was there, 6 of 6. If the new one is missing, Dhan is read again,
   3 times at most; then the run fails, because a row without it would overwrite the previous tick's.
 - **First run:** the 5 EMA was done 39 s after the close; on 2026-12-29 the median was 124 s.
-- **At a quarter hour the 15-minute row of that moment is not there yet** (it is written 66-94 s after the mark), so `pattern-recorder` hands on the
-  one from 15 minutes before. The trend and the sweep read it, the 5 EMA's entries do not. Since 2026-11-01 the day trend differed between the two rows
-  at 6 of 57 trend trades.
+- **At a quarter hour it waits for the sentiment**, see [the next section](#at-a-quarter-hour-the-sentiment-comes-first).
 - **Comparing days:** `captured_at` is 5 s after the close instead of 99 s, so spot, OI and the option prices of a row are read about a minute and a half
   earlier than on days before.
 - **Timeout 180 s** (was 120): the wait can take up to a minute.
 - **Rollback:** the three old crons without the input. The code runs with them as before. `order-manager`'s `BUY_MAX_AGE_SECONDS`
   must go back to 165 with them, or no real buy gets through.
+
+### At a quarter hour the sentiment comes first
+
+Amar 2026-12-30: *"if there is run for 15min sentiment it should happen before playbook run right it should depend on that not the indivual entity"*. Live since 2026-12-30 12:37 IST.
+
+- **Why.** From 11:08 to 12:37 that day the run started 5 s after the close, before the sentiment of that quarter hour was saved, so the trend and the
+  sweep worked on the one from 15 minutes before. A signal is judged once, so a trend signal on such a candle was lost. Replayed on 39 sessions
+  (2026-11-02 to 12-29, trend playbook, index points × lots): with the sentiment first 52 trades, +1,487; without 48, +1,090. The sweep and the 5 EMA
+  are the same in both.
+- **How.** At 10:00, 10:15 … 15:15 the run looks once a second for that quarter hour's row in `intraday_sentiments` (`wait_for_sentiment`), saved 32-40 s
+  after the close. Then it reads Dhan, so `captured_at` is later than the row's and `pattern-recorder` sees the row.
+- **Late or failed sentiment.** 60 s after the close it goes on with the last saved row and logs an ERROR, which reaches the phone. An open trade must
+  not miss its exit.
+- **Times**, the first three quarter hours in this order (12:45, 13:00, 13:15 on 2026-12-30, no error in any of the functions): the sentiment's row saved
+  33 / 40 / 32 s after the close, this run's reading at 36 / 44 / 36 s, the playbooks started at 65 / 78 / 68 s, the candle loader at 83 s. The first trade
+  in this order, the paper trend short of 13:15, was recorded 69 s after the close. At the other closes the playbooks run at about 33-40 s.
+  `order-manager` allows a real buy 120 s after a quarter-hour close.
+- **09:45 and 15:30** run a minute later as before, when the row is there already.
+- **Code** `uri4MVRq…`, rollback version 2 = `p+lnrfWT…` (the timers stay).
+- **Checked:** a whole pretend day on the real code of the four functions, the order right at all 24 quarter hours, 20 of 20 planted faults caught.
 
 **71 runs.** The last run (15:31) stamps the
 15:25 bar, the day's final one, so no 15:35 sweep is needed. A single `cron(1/5 10-15 …)`
@@ -145,10 +162,8 @@ What is given up is the 15:26 live chain reading. The 15:20 bar's futures volume
 in `candle_5min`, and its OI change is `fut_bar_oi − fut_bar_oi_change` on the 15:25 row
 minus `fut_bar_oi` on the 15:20 row.
 
-> **At a quarter hour two chains read Dhan.** This function reads 5–25 s after the mark, `pattern-recorder` until
-> about 36 s; `intraday-data-loader` starts 19–47 s after it (measured 2026-12-29). Dhan's limit is per account; each
-> function paces itself but neither knows about the other. The client retries `DH-904` with backoff, so an overlap
-> slows a run rather than fails it.
+> **Dhan's limit is per account.** Since 2026-12-30 the three readers of a quarter hour come one after the other: the sentiment until about 32 s after it,
+> this function and `pattern-recorder` until about 60-72 s, the candle loader from about 80 s. The client still retries `DH-904` with backoff.
 
 `FIRST_RUN` (09:35) and `LAST_RUN` (15:35) are a second line of defence against a manual
 invocation, not the mechanism.
@@ -160,7 +175,7 @@ schedules in `MANAGED_SCHEDULE_NAMES` after minting the token and **disables** t
 holiday, so they come alive on the first trading morning after the gate is extended.
 Adding them takes **two edits, not one** — the name in `MANAGED_SCHEDULE_NAMES` *and* the
 ARN in the `ToggleSessionSchedules` statement of `holiday-gate-access` — see
-[auth-dhan-broker](../auth-dhan-broker/README.md#the-four-schedules-and-the-one-that-is-never-touched).
+[auth-dhan-broker](../auth-dhan-broker/README.md#the-fourteen-schedules-and-the-one-that-is-never-touched).
 The 2026-09-18 retime missed this once and the 09:45 loader run fired on a holiday.
 
 There is **no holiday check inside this handler**, deliberately — same reasoning as the

@@ -4,10 +4,15 @@ Intraday Market Sentiment - AWS Lambda function
 Writes one row to algo.intraday_market_sentiment every fifteen minutes through
 the session, plus the ten raw option legs behind it to algo.option_chain_snapshot.
 
-NOT ON A CRON. intraday-data-loader is the only scheduled function in this
-plane; it commits its candles at 09:45, 10:00 ... 15:30 plus a 15:35 closing
-sweep, then invokes this function. The chain is
-loader -> this -> strategy-manager -> playbooks, one schedule driving all of it.
+FIRST AT EVERY QUARTER HOUR (Amar 2026-12-30: "sentiment ... should happen before
+playbook run"; the candle loader runs last). Its own three timers start it 5 s
+after 09:45, 10:00 ... 15:30, 24 runs a day:
+
+    this -> market-classifier (saves the judgement and the day trend)
+    intraday-fno-poller waits for that row, then -> pattern-recorder -> playbooks
+    intraday-data-loader runs last, on its own timer
+
+Until 2026-12-30 the loader ran first and invoked this function.
 
 SNAPSHOT_TS IS THE NEWEST BAR DHAN RETURNED, FORMING ONE INCLUDED. At a 10:00
 run the bucket stamped 10:00 has just opened, so the row is stamped 10:00 and
@@ -77,9 +82,13 @@ from config import (
     LAST_RUN,
     MONTH_ABBREVIATIONS,
     NIFTY_INSTRUMENT_TYPE,
+    NEW_BAR_READS,
     NIFTY_SECURITY_ID,
     RAW_STRIKES_PER_SIDE,
     RECENT_RANGE_BARS,
+    RUN_INTERVAL_SECONDS,
+    START_AFTER_CLOSE_SECONDS,
+    TIMER_LEAD_SECONDS,
     VIX_INSTRUMENT_TYPE,
     VIX_SECURITY_ID,
 )
@@ -112,6 +121,64 @@ from sentiment import (
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+
+def wait_for_close(event, clock=time.time, sleep=time.sleep):
+    """
+    A timer set for the minute BEFORE a quarter hour: wait until
+    START_AFTER_CLOSE_SECONDS after it and return it. None = not such a timer,
+    start at once. A Lambda retry carries the same `scheduled_at`: its mark is
+    past, so it does not wait. The same rule as intraday-fno-poller's.
+    """
+    at = event.get("scheduled_at")
+    if not at:
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+        scheduled = when.timestamp() if when.tzinfo else None
+    except ValueError:
+        scheduled = None
+    if scheduled is None:
+        logger.error("scheduled_at %r is not a time with a zone - using the clock", at)
+        scheduled = clock()
+    mark = (int(scheduled) // RUN_INTERVAL_SECONDS + 1) * RUN_INTERVAL_SECONDS
+    if mark - scheduled > TIMER_LEAD_SECONDS:
+        return None
+    left = mark + START_AFTER_CLOSE_SECONDS - clock()
+    if left > 0:
+        sleep(left)
+    return mark
+
+
+def fetch_history(client, index, today):
+    """The index's 5-minute bars, HISTORY_DAYS back to now."""
+    return in_session_candles(
+        to_candles(
+            client.intraday_candles(
+                index, CANDLE_INTERVAL_MINUTES, today,
+                from_day=today - datetime.timedelta(days=HISTORY_DAYS),
+            )
+        )
+    )
+
+
+def with_new_bar(client, index, today, history, mark):
+    """
+    The history once the candle that begins at `mark` is in it. Without it the
+    row would be stamped five minutes early, and the playbooks waiting for this
+    quarter hour's row would never see it.
+    """
+    def there():
+        return bool(history) and newest_bar(history, "NIFTY")["ts"] >= mark
+
+    for _ in range(NEW_BAR_READS - 1):
+        if there():
+            return history
+        logger.warning("the %s candle is not there yet - reading again", ist_datetime(mark).strftime("%H:%M"))
+        history = fetch_history(client, index, today)
+    if not there():
+        raise RuntimeError(f"Dhan shows no {ist_datetime(mark):%H:%M} candle after {NEW_BAR_READS} reads")
+    return history
 
 
 def fetch_session(client, instrument, day, with_oi=False):
@@ -214,6 +281,7 @@ def oi_change(current_total, baseline, baseline_key, expiry_ts, baseline_expiry_
 
 def lambda_handler(event, context):
     event = event or {}
+    mark = wait_for_close(event)
     now = (
         datetime.datetime.fromisoformat(event["now"]).replace(tzinfo=IST)
         if event.get("now")
@@ -225,9 +293,8 @@ def lambda_handler(event, context):
         logger.info("%s is a %s - not a trading day", today, today.strftime("%A"))
         return {"status": "skipped_non_trading_day", "date": today.isoformat()}
 
-    # Second line of defence only. This function has no schedule of its own -
-    # intraday-data-loader invokes it, and the loader's cron produces exactly
-    # the in-window times. This catches a manual invocation.
+    # Second line of defence only. The timers produce exactly the in-window
+    # times. This catches a manual invocation.
     if not FIRST_RUN <= now.time() <= LAST_RUN:
         logger.info("%s is outside %s-%s", now.strftime("%H:%M"), FIRST_RUN, LAST_RUN)
         return {"status": "skipped_outside_session", "time": now.strftime("%H:%M")}
@@ -247,20 +314,17 @@ def lambda_handler(event, context):
         # same response rather than fetched again. Two calls could disagree
         # about the newest bar - they are milliseconds apart on a series that
         # is still forming - and the whole row is pinned to that bar.
-        history_from = today - datetime.timedelta(days=HISTORY_DAYS)
-        index_history = in_session_candles(
-            to_candles(
-                client.intraday_candles(
-                    index, CANDLE_INTERVAL_MINUTES, today, from_day=history_from
-                )
-            )
-        )
+        index_history = fetch_history(client, index, today)
         index_bars = [c for c in index_history if ist_datetime(c["ts"]).date() == today]
         if not index_bars:
             # A holiday needs no calendar: the exchange published no bars, so
             # there is nothing to describe and nothing is written.
             logger.info("%s returned no session bars - not a trading day", today)
             return {"status": "skipped_non_trading_day", "date": today.isoformat()}
+
+        if mark is not None:
+            index_history = with_new_bar(client, index, today, index_history, mark)
+            index_bars = [c for c in index_history if ist_datetime(c["ts"]).date() == today]
 
         run_epoch = int(now.timestamp())
         spot_bar = newest_bar(index_bars, "NIFTY")

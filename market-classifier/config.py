@@ -3,8 +3,7 @@ market-classifier tunables and the chain wiring.
 
 The scoring RULES are the market-classifier LAYER's, shared unchanged with
 daily-market-sentiment. These are only the per-function inputs to them - the
-expected-move and session-elapsed maths and the buildup epsilon - plus the name
-of the function this one invokes.
+expected-move and session-elapsed maths and the buildup epsilon.
 """
 
 import datetime
@@ -38,18 +37,3 @@ TRADING_DAYS_PER_YEAR = 252
 # later, not a constant.
 # --------------------------------------------------------------------------
 BUILDUP_EPSILON_PCT = float(os.environ.get("BUILDUP_EPSILON_PCT", "0.0"))
-
-# --------------------------------------------------------------------------
-# The pattern-detector chain
-#
-# Once the judgement row is written this function invokes pattern-detector with
-# it. UNSET MEANS OFF: with no name configured nothing is dispatched and a log
-# line says so, so this ships with no behavioural change and the chain is
-# switched on by setting one variable once pattern-detector exists. Setting it
-# needs one IAM change - this function's execution role must allow
-# lambda:InvokeFunction on the detector's ARN, and NOT on a wildcard.
-# --------------------------------------------------------------------------
-PATTERN_DETECTOR_FUNCTION_NAME = os.environ.get("PATTERN_DETECTOR_FUNCTION_NAME", "")
-PATTERN_DETECTOR_INVOCATION_TYPE = os.environ.get(
-    "PATTERN_DETECTOR_INVOCATION_TYPE", "Event"
-)

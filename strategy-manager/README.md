@@ -40,21 +40,18 @@ that setup must not act on.
 ## The chain
 
 ```
-EventBridge (every 15 min)
-  → intraday-data-loader        commits candles
-  → intraday-market-sentiment   measures → intraday_fno_data, reads the daily row
-  → market-classifier           judges → intraday_sentiments (regime|structure|buildup|day_trend)
-  → pattern-detector            confirmed turn? — on a turn only, invokes ↓
-  → strategy-manager            routes on day_trend
-  → the playbooks               fetch their own bars, gate again, report
+EventBridge (every 5 min)
+  → intraday-fno-poller         the F&O reading; at a quarter hour it first waits for the sentiment
+  → pattern-recorder            the patterns → pattern_events; hands on each alert and every tick
+  → risk-manager                may a new trade open? what must be closed?
+  → strategy-manager            routes on day_trend, and every tick to TICK_PLAYBOOKS
+  → the playbooks               decide, and send each step to order-manager
 ```
 
-**Why invoked and not scheduled.** Its input *is* the snapshot, and it is
-invoked by `pattern-detector` only when a turn is confirmed — so the manager
-runs on a turn, not on every snapshot. A cron here would have to guess timing,
-read the rows back out of Postgres, and decide what to do when they are not
-there yet — problems that disappear when the completion of the write (and the
-detector's turn) is itself the trigger.
+**Why invoked and not scheduled.** Its input *is* the alert or the tick. A cron here
+would have to guess timing, read the rows back out of Postgres, and decide what to do
+when they are not there yet — problems that disappear when the step before is itself
+the trigger.
 
 **Every invoke is `Event`.** This function returning is not a claim that any
 playbook succeeded. Each has its own log group and `error-notifier` reports

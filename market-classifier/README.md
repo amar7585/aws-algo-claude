@@ -5,15 +5,15 @@
 Turns one **measurement** snapshot into **judgement**: reads the
 `algo.intraday_fno_data` row `intraday-market-sentiment` just wrote, classifies it
 with the shared [`market-classifier` layer](../layers/market-classifier/README.md),
-derives the futures-OI buildup, writes `algo.intraday_sentiments`, and invokes
-`pattern-detector`.
+derives the futures-OI buildup and writes `algo.intraday_sentiments`. It invokes
+nothing.
 
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip package, 6 modules |
+| Runtime | Python 3.14, zip package, 5 modules |
 | Layers | `neon-db-driver` + `neon-access` + `market-classifier` (the scoring rules — **v3** since 2026-11-13 12:31 IST, the 30-minute volatility test, see [Volatility](#volatility); v2 before) |
-| Schedule | **none** — invoked by `intraday-market-sentiment`, once per snapshot (25×/day) |
+| Schedule | **none** — invoked by `intraday-market-sentiment`, once per snapshot (24×/day) |
 | Reads | **nothing from the database** — the measurement row arrives in the payload |
 | Writes | `algo.intraday_sentiments` (one judgement row per snapshot) |
 | Secrets | `/algo/neon/connection` (to write) |
@@ -236,30 +236,26 @@ project notes.
 ## The chain
 
 ```
-EventBridge (every 15 min)
-  → intraday-data-loader        commits candles
+EventBridge (5 s after every quarter hour)
   → intraday-market-sentiment   measures → intraday_fno_data, invokes with the
                                 row + today's bars + VIX baseline + run clock
-  → market-classifier           classifies → intraday_sentiments, invokes ↓
-  → pattern-detector            the two-clock turn rule; log-only since 2026-11-09
+  → market-classifier           classifies → intraday_sentiments
+intraday-fno-poller             waits for that row at a quarter hour, then
+  → pattern-recorder → risk-manager → strategy-manager → the playbooks
+intraday-data-loader            last, on its own timer
 ```
 
-strategy-manager is no longer on this chain: since 2026-11-09 16:04 it is invoked
-by `pattern-recorder` on the 5-minute poller's clock, which reads this function's
-`day_trend` off `intraday_sentiments`.
-
-**Write, then invoke.** The judgement row is written before `pattern-detector`
-is invoked, so a failed invoke raises with the row already committed; the upsert
-makes a retry rewrite the identical row. `UNSET MEANS OFF` — with no
-`PATTERN_DETECTOR_FUNCTION_NAME` set, the row is written and nothing is
-dispatched.
+**The end of the 15-minute line since 2026-12-30 (deployed 12:27 IST).** The row is saved about 33 s after the quarter hour, and the playbooks run on
+it: `pattern-recorder` reads `day_trend` off `intraday_sentiments`. Until then this function also invoked `pattern-detector`, the first version of the
+recorder, which had only written a log since 2026-11-09; it was removed that day (Amar: "Remove it"). Code `NYEcAzKc…`, rollback version 1 =
+`c4BKKZW3…`.
 
 ## IAM
 
 Its own execution role (`market-classifier-role`), not a borrowed one:
 `ssm:GetParameter` on `/algo/neon/connection` (+ `kms:Decrypt` via SSM),
-`logs` on **its own** log group only, and `lambda:InvokeFunction` on
-`pattern-detector`'s ARN — not a wildcard. Both console-generated roles in this
+and `logs` on **its own** log group only (`invoke-pattern-detector` was removed on
+2026-12-30). Both console-generated roles in this
 account are single-ARN scoped and fail **silently** when borrowed (no logs at
 all, or a schedule that never fires). See CLAUDE.md.
 
@@ -270,7 +266,5 @@ reaches Telegram.
 
 | Variable | Default | Why |
 |---|---|---|
-| `PATTERN_DETECTOR_FUNCTION_NAME` | *(unset)* | unset = off; set it to switch the detector leg on |
-| `PATTERN_DETECTOR_INVOCATION_TYPE` | `Event` | a slow detector must not sit inside this timeout |
 | `EXPECTED_MOVE_K` | `1.0` | the K in the VIX-implied expected move; same value daily uses |
 | `BUILDUP_EPSILON_PCT` | `0.0` | move below which buildup counts a change as none; a tunable to set from measurement later |
