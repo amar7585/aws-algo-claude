@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS algo.order_master (
     quantity            integer  NOT NULL CHECK (quantity > 0),      -- units
     limit_price         numeric  NOT NULL CHECK (limit_price > 0),   -- a waiting sale's price is lowered
     last_price          numeric  NOT NULL CHECK (last_price > 0),    -- the option's last price when the order was made
-    bid                 numeric,                           -- best prices at that moment; buys only (the chain read)
+    bid                 numeric,                           -- best prices at that moment: a buy's price is the ask, a sale's the bid
     ask                 numeric,
     request             jsonb    NOT NULL,                 -- the body of Dhan's POST /v2/orders, without the client id
     detail              jsonb    NOT NULL,                 -- contract, option type, lot size: enough to store the fill later

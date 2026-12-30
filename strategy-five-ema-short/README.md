@@ -6,7 +6,7 @@ The 5 EMA short: price stretches above the 5 EMA at one of four levels, then giv
 
 | | |
 |---|---|
-| Status | **LIVE on paper since 2026-12-20 13:22 IST** (Amar: "yes, deploy the 5 EMA playbook for paper trading"). First session: Mon 2026-12-21 |
+| Status | **LIVE since 2026-12-20 13:22 IST**, on paper first (Amar: "yes, deploy the 5 EMA playbook for paper trading"; first session Mon 2026-12-21). **Real Dhan orders since 2026-12-29 22:27 IST** ("no shadow mode make 5 ema live"): a switch in [order-manager](../order-manager/README.md#real-dhan-orders-for-the-5-ema), nothing changed here. First possible real order Wed 2026-12-30 |
 | Entry point | `handler.lambda_handler` |
 | Runtime | Python 3.14, x86_64, zip, 6 modules; layers `neon-db-driver:1` + `neon-access:1`; 60 s, 256 MB |
 | Trigger | asynchronous invoke from `strategy-manager` on every 5-min tick, as a tick playbook |
@@ -57,8 +57,8 @@ The 5 EMA runs on from the previous day, as on a chart. On 127 sessions, startin
    `strategy-range-liquidity-sweep,strategy-five-ema-short`. One stored candle went through the live strategy-manager to it
    (`smoke_manager.py`); order-manager, the sweep and the trend were not called.
 
-**Not yet seen live:** a real entry, exit or message from the deployed function. The first one is checked in the one-day
-validation.
+**Seen live since Mon 2026-12-21:** that day's one short hit its target and its validation passed; 7 paper trades by 2026-12-29.
+**Not yet seen:** a real Dhan order.
 
 **Measured:** 4.5 s on the first call while Neon wakes up, about 1 s after that; 101 MB of 256.
 

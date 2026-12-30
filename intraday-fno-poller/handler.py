@@ -6,8 +6,9 @@ algo.fno_5m_leg every FIVE minutes through the session: the futures price, open
 interest and volume (including the last closed bar's own OI change), the option
 chain aggregates for the nearest and monthly expiries, and the raw ATM +-2 legs.
 
-ON ITS OWN CRON. Three EventBridge rules, 71 runs a day, one minute past each
-five-minute mark except 15:26 (see config.py). It is invoked by nothing. As its
+ON ITS OWN CRON. Three EventBridge rules, 71 runs a day, 5 seconds after each
+five-minute close since 2026-12-30 (the first three runs and 15:31: in the minute
+after it; none at 15:26 - see config.py). It is invoked by nothing. As its
 LAST step it hands the committed tick to pattern-recorder (v2.1, plan v3), which
 runs the v2 patterns on the 5-min clock - recorder.py, behind
 PATTERN_RECORDER_FUNCTION_NAME (unset = off). The 15-minute chain (loader ->
@@ -59,9 +60,12 @@ from config import (
     FUTURES_UNDERLYING_SEG,
     LAST_RUN,
     MONTH_ABBREVIATIONS,
+    NEW_BAR_READS,
     NIFTY_INSTRUMENT_TYPE,
     NIFTY_SECURITY_ID,
     RAW_STRIKES_PER_SIDE,
+    START_AFTER_CLOSE_SECONDS,
+    TIMER_LEAD_SECONDS,
 )
 from db import previous_tick, resolve_by_symbol, resolve_instrument, write_snapshot
 from dhan import DhanClient, require_oi, session_candles, to_candles
@@ -86,6 +90,49 @@ INTERVAL_SECONDS = CANDLE_INTERVAL_MINUTES * 60
 # so a warm container reads it once per IST date. Same idea as the loader's
 # per-date future cache; a cold container simply fetches it again.
 _EXPIRY_CACHE = {"date": None, "dates": None}
+
+
+def wait_for_close(event, clock=time.time, sleep=time.sleep):
+    """
+    A timer set for the minute BEFORE a five-minute mark: wait until
+    START_AFTER_CLOSE_SECONDS after the mark and return it. None = not such a
+    timer, start at once. A Lambda retry carries the same `scheduled_at`: its
+    mark is past, so it does not wait for the next one.
+    """
+    at = event.get("scheduled_at")
+    if not at:
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+        scheduled = when.timestamp() if when.tzinfo else None
+    except ValueError:
+        scheduled = None
+    if scheduled is None:
+        # Better this run's own clock than a missed tick - but say so.
+        logger.error("scheduled_at %r is not a time with a zone - using the clock", at)
+        scheduled = clock()
+    mark = (int(scheduled) // INTERVAL_SECONDS + 1) * INTERVAL_SECONDS
+    if mark - scheduled > TIMER_LEAD_SECONDS:
+        return None
+    left = mark + START_AFTER_CLOSE_SECONDS - clock()
+    if left > 0:
+        sleep(left)
+    return mark
+
+
+def with_new_bar(client, instrument, day, bars, mark):
+    """
+    The bars once the candle that begins at `mark` is among them. Without it the
+    row would be stamped with the PREVIOUS tick's snapshot_ts and overwrite it.
+    """
+    for _ in range(NEW_BAR_READS - 1):
+        if newest_bar(bars, "NIFTY")["ts"] >= mark:
+            return bars
+        logger.warning("the %s candle is not there yet - reading again", ist_datetime(mark).strftime("%H:%M"))
+        bars = fetch_session(client, instrument, day)
+    if newest_bar(bars, "NIFTY")["ts"] < mark:
+        raise RuntimeError(f"Dhan shows no {ist_datetime(mark):%H:%M} candle after {NEW_BAR_READS} reads")
+    return bars
 
 
 def fetch_session(client, instrument, day, with_oi=False):
@@ -164,6 +211,7 @@ def expiry_block(prefix, summary, expiry_ts, baseline):
 
 def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
     event = event or {}
+    mark = wait_for_close(event)
     now = (
         datetime.datetime.fromisoformat(event["now"]).replace(tzinfo=IST)
         if event.get("now")
@@ -195,6 +243,9 @@ def lambda_handler(event, context):  # noqa: ARG001 - Lambda signature
             # there is nothing to read and nothing is written.
             logger.info("%s returned no session bars - not a trading day", today)
             return {"status": "skipped_non_trading_day", "date": today.isoformat()}
+
+        if mark is not None:
+            index_bars = with_new_bar(client, index, today, index_bars, mark)
 
         run_epoch = int(now.timestamp())
         snapshot_bar = newest_bar(index_bars, "NIFTY")

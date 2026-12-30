@@ -9,6 +9,9 @@ Shapes as measured elsewhere in this repo:
                 {"25750.000000": {"ce": {"security_id", "last_price", ...}, "pe": {...}}}}} (the poller's chain.py)
   * quote       POST /v2/marketfeed/ohlc {"NSE_FNO": [id]} -> {"data": {"NSE_FNO": {"<id>": {"last_price", "ohlc"}}}}
                 keyed by the id AS A STRING; `last_price` is live (intraday-market-sentiment/dhan.py)
+  * full quote  POST /v2/marketfeed/quote, the same request -> {"last_price", "depth": {"buy": [{"price", "quantity",
+                "orders"} x5], "sell": [...]}, ...} per id, best price first (measured 2026-12-29: equal to the option
+                chain's top_bid_price / top_ask_price of the same contracts)
 Both families want access-token AND client-id headers. Dhan allows the option-chain family 1 request per 3 s and
 quotes 1 per second: calls are paced per family, and a DH-904 / 429 (another function used the allowance this
 second) is retried with backoff. Anything else - or a shape that is not the measured one - RAISES (fail loudly).
@@ -23,7 +26,7 @@ import urllib.request
 from neon_access import SSL_CONTEXT
 
 from config import (CHAIN_PACING_SECONDS, DHAN_RETRIES, DHAN_TIMEOUT_SECONDS, EXPIRYLIST_URL, MARKETFEED_OHLC_URL,
-                    OPTIONCHAIN_URL, QUOTE_PACING_SECONDS)
+                    MARKETFEED_QUOTE_URL, OPTIONCHAIN_URL, QUOTE_PACING_SECONDS)
 
 logger = logging.getLogger()
 
@@ -89,3 +92,19 @@ class DhanClient:
                 raise RuntimeError(f"no live price for {segment} {s} in marketfeed/ohlc: {json.dumps(seg.get(s))[:200]}")
             out[s] = float(px)
         return out
+
+    def best_prices(self, segment, security_id, retries=DHAN_RETRIES):
+        """{"last", "bid", "ask"} of one contract now: the best buyer's and the best seller's price, None where there is none.
+        A reply without a last price or without the depth RAISES."""
+        s = str(security_id)
+        payload = self._post("quote", MARKETFEED_QUOTE_URL, {segment: [int(s)]}, retries)
+        data = payload.get("data") if isinstance(payload, dict) else None
+        seg = data.get(segment) if isinstance(data, dict) else None
+        q = seg.get(s) if isinstance(seg, dict) else None
+        depth = q.get("depth") if isinstance(q, dict) else None
+        if not isinstance(depth, dict) or not all(isinstance(depth.get(k), list) for k in ("buy", "sell")):
+            raise RuntimeError(f"marketfeed/quote of {segment} {s} is not the measured shape: {json.dumps(payload)[:300]}")
+        if not q.get("last_price") or float(q["last_price"]) <= 0:
+            raise RuntimeError(f"no live price for {segment} {s} in marketfeed/quote: {json.dumps(q)[:200]}")
+        bids, asks = ([float(x["price"]) for x in depth[k] if float(x.get("price") or 0) > 0] for k in ("buy", "sell"))
+        return {"last": float(q["last_price"]), "bid": max(bids, default=None), "ask": min(asks, default=None)}

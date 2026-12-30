@@ -3,18 +3,22 @@
 The **data layer** of an Indian-index algo trading system, built on AWS Lambda
 and Neon Postgres.
 
-It does not place orders. Its job is to keep a correct, replayable picture of
-the market in Postgres so the decision layers above it have something
-deterministic to read.
+Its first job is to keep a correct, replayable picture of the market in Postgres
+so the decision layers above it have something deterministic to read. Those
+layers live here too: the playbooks, the risk manager and the order manager.
+
+**Since Tue 2026-12-29 22:27 IST the 5 EMA short trades with real Dhan orders**
+(switched on by Amar; the first one was Wed 2026-12-30, 09:52). Every other
+playbook trades on paper.
 
 ## Status
 
 | Component | Status |
 |---|---|
 | [instrument-master-loader](instrument-master-loader/README.md) | **running** — monthly, 16,656 instruments in the 2026-12-01 load |
-| [auth-dhan-broker](auth-dhan-broker/README.md) | **running** — TOTP token to SSM, weekdays 07:30 Mon → 08:30 Fri; also the holiday gate that arms the day's schedules |
+| [auth-dhan-broker](auth-dhan-broker/README.md) | **running** — TOTP token to SSM, weekdays 07:30 Mon → 08:30 Fri; also the holiday gate that arms the day's schedules. Since 2026-12-28 it starts the order server after the token |
 | [trading-calendar](trading-calendar/README.md) | **live** — `algo.trading_holiday`, 26 NSE weekday holidays: 16 for 2026, 10 for 2027 |
-| [daily-market-sentiment](daily-market-sentiment/README.md) | **running** — daily candles + daily read + the morning brief, weekdays 09:35; the evening brief, 15:45 (since 2026-11-23). Since 2026-12-20 PDH / PDL leave out the closing auction |
+| [daily-market-sentiment](daily-market-sentiment/README.md) | **running** — daily candles + daily read + the morning brief, weekdays 09:35; the evening brief, 15:45 (since 2026-11-23), which since 2026-12-28 also stops the order server. Since 2026-12-20 PDH / PDL leave out the closing auction |
 | [neon-db-driver layer](layers/neon-db-driver/README.md) | **built** — pg8000 |
 | [neon-access layer](layers/neon-access/README.md) | **built** — shared epoch/IST, Neon connection, SSM reads |
 | [market-classifier layer](layers/market-classifier/README.md) | **built** — ONE classification, run on daily candles and on 5-minute candles |
@@ -29,9 +33,11 @@ deterministic to read.
 | [strategy-manager](strategy-manager/README.md) | **built** — a **pure router**, behind risk-manager since 2026-11-23 (context v4: it refuses a payload without `run`, and each playbook gets its own mode), on each v2.1 alert: `day_trend` up/down → `TREND_PLAYBOOKS` (`strategy-trend-pullback`); `none` → nothing (the regime\|bias registry went with bias, 2026-11-19); on **every 5-min tick** (since 2026-11-14) → `TICK_PLAYBOOKS` (`strategy-range-liquidity-sweep`, and `strategy-five-ema-short` since 2026-12-20) whatever the regime |
 | [strategy-range-liquidity-sweep](strategy-range-liquidity-sweep/README.md) | **sending since 2026-11-14 18:25** (first live session 2026-11-16) — the 15-min opening-range sweep playbook, run on **every 5-min tick**: re-derives the session (one rule set since 2026-11-19 — the old `current` set was removed), follows each trade after entry (exit, watch, re-entry; out at 15:15 before the closing auction since 2026-11-20 22:48; since 2026-11-22 15:44, 3 lots with 2 booked at T1, the 15-min range midpoint, and the last lot to T2 on an unmoved stop), takes entries only when price is **within the levels** (PDH/PDL, 15-min high/low) and volatility is not high (regime not `volatile-expansion`) — no bias, no trend test (since 2026-11-15 09:33) — and records its **alert register** to `playbook_alerts` (since 2026-11-14 22:01). Since P2a (2026-11-22 22:16) every entered trade is recorded in `position_master` through order-manager; since P2b (2026-11-23) its messages go through order-manager too, and after 15:00 / at 15:15 it acts on the risk manager's mode. Not run on an expiry day since 2026-12-26 |
 | [strategy-trend-pullback](strategy-trend-pullback/README.md) | **sending since 2026-11-11 16:56** (shadow from 2026-11-09 22:33) — the trend-day hold playbook: a v2 hold (C2/R1) at PDH/PDL/ORH/ORL — or, since C1 (2026-11-23), at the call / put wall — with the day trend → entry, stop on the trend-off line, to Telegram and its log. **Since P2b (2026-11-23) it follows its trades:** the entry goes through order-manager (3 lots, T1 = entry + 2R with 2 sold there), and on every tick while it holds a position it applies the decided "Previous-candle trail" (stop to entry at +1R, then the previous 5-min candle). **Since 2026-12-05 15:35 IST, the early protect:** once a trade has moved 1.5 x the day's average 5-min candle its way, the stop goes to entry and then to any newer clear swing nearer to price, before +1R. **Since 2026-12-09 17:51 IST, the VWAP check and lots by score:** the trigger candle must close beyond session VWAP on both the index and the near-month future (above both for a long, below both for a short), or it stands down; the entry opens the risk manager's score lots (+3 → 3, 0..+2 → 2, below 0 → 1), cut by the daily-loss room. Not run on an expiry day since 2026-12-26. Reads and writes no table itself |
-| [strategy-five-ema-short](strategy-five-ema-short/README.md) | **live since 2026-12-20 13:22 IST, paper, 1 lot** (first session Mon 2026-12-21) — the 5 EMA short, run on **every 5-min tick** beside the sweep: a candle wholly above the 5 EMA at the 15-min high / low, PDH or PDL, then a short when a later candle breaks its low. SL = that candle's high, target 1:2. Its own one position; the risk manager owns when it runs and every limit (3 trades a day for this playbook). Since 2026-12-26 it is the only 5-minute playbook that runs on an expiry day |
+| [strategy-five-ema-short](strategy-five-ema-short/README.md) | **live since 2026-12-20 13:22 IST, 1 lot: on paper first, real Dhan orders since 2026-12-29 22:27 IST** (first session Mon 2026-12-21, first real order Wed 2026-12-30) — the 5 EMA short, run on **every 5-min tick** beside the sweep: a candle wholly above the 5 EMA at the 15-min high / low, PDH or PDL, then a short when a later candle breaks its low. SL = that candle's high, target 1:2. Its own one position; the risk manager owns when it runs and every limit (3 trades a day for this playbook). Since 2026-12-26 it is the only 5-minute playbook that runs on an expiry day |
 | [strategy-gamma-blast](strategy-gamma-blast/README.md) | **live since 2026-12-29 22:30 IST, paper, 1 lot** (first expiry day Tue 2027-01-05) — the expiry-day gamma blast: between 14:00 and 15:00 on the day the option expires it buys the ATM call or put whose price jumps 20% in one minute; sold below the price the jump began from, or at 15:15. Option prices only. **Its own timer, every minute 13:59 to 15:19**, not the 5-min tick; it asks `risk-manager` before every buy and every minute while it holds |
-| [order-manager](order-manager/README.md) | **running** — deployed 2026-11-22 21:16 IST (P1); called by the sweep since P2a (2026-11-22 22:16), by trend and risk-manager since P2b (2026-11-23) — the one common order manager. One signal per synchronous call → `position_master` (paper mode: no order is saved, the step updates the position) + the caller's own message, sent once in the same transaction. The only writer of `position_master` and, since P2b, the only sender of trade messages. **Since 2026-11-28 18:08 IST (`OPTION_PAPER=on`, from Mon 2026-11-30) it also paper-trades the 1 ITM option** on every applied step that changes quantity: CE one strike below ATM for a long, PE one strike above for a short, nearest weekly expiry (the next on its expiry day), priced live from Dhan (data reads only, no order, no static IP) → `option_paper_position`, with one option line added to the playbook's message. **Since 2026-12-01 08:52 IST it stores the risk manager's confidence score** on each opening row (`position_master.confidence`, record only) and adds one `confidence …` line to the entry message; since 2026-12-09 17:51 IST that line shows the VWAP part and no longer says record only (the trend's lots follow the score) |
+| [order-manager](order-manager/README.md) | **running** — deployed 2026-11-22 21:16 IST (P1); called by the sweep since P2a (2026-11-22 22:16), by trend and risk-manager since P2b (2026-11-23) — the one common order manager. One signal per synchronous call → `position_master` (on paper no order is placed, the step updates the position) + the caller's own message, sent once in the same transaction. The only writer of `position_master` and, since P2b, the only sender of trade messages. **Since 2026-11-28 18:08 IST (`OPTION_PAPER=on`, from Mon 2026-11-30) it also paper-trades the 1 ITM option** on every applied step that changes quantity: CE one strike below ATM for a long, PE one strike above for a short, nearest weekly expiry (the next on its expiry day), priced live from Dhan (data reads only, no order) → `option_paper_position`, with one option line added to the playbook's message. **Since 2026-12-01 08:52 IST it stores the risk manager's confidence score** on each opening row (`position_master.confidence`, record only) and adds one `confidence …` line to the entry message; since 2026-12-09 17:51 IST that line shows the VWAP part and no longer says record only (the trend's lots follow the score). **Since 2026-12-29 the 5 EMA's trades are real Dhan orders instead of paper** (the switch is `LIVE_PLAYBOOK`, on since 22:27 IST): sent through `dhan-order-sender`, each stored in `order_master` before it is sent |
+| [dhan-order-sender](dhan-order-sender/README.md) | **running** — deployed 2026-12-29 21:20 IST — the only function that can place, change or cancel a Dhan order. It sends what order-manager hands it and says what Dhan answered; no trading logic, no database. No real order has gone through it yet (2026-12-29) |
+| [order server](docs/architecture.md#how-a-real-order-reaches-dhan) | **running in market hours** since 2026-12-29 — a small EC2 machine (`t4g.nano`) that only holds the fixed address registered at Dhan. Started with the morning token, stopped with the evening brief, so it stays off on holidays |
 
 ## Documentation
 
@@ -40,7 +46,7 @@ deterministic to read.
 | [**Architecture**](docs/architecture.md) | System context, the two planes, data store, invariants, why it is Lambda and not containers |
 | [**Flow charts**](docs/flow.md) | A trading day end to end, each plane in detail, how a failure reaches you |
 | [**Components**](docs/components.md) | Component register, what is built vs planned, shared conventions, source lineage |
-| [**Future implementation**](docs/future-implementation.md) | Agreed 2026-11-20: the closing-auction rule for every playbook, the risk manager (open trades, new-trade limits, kill switch), trade management. Since 2026-11-22: the paper-position plan decided. P1 (`order-manager` + `position_master`), P2a (the sweep records its trades) and P2b (`risk-manager` in front, trend follows its trades, messages through `order-manager`) are live by 2026-11-23. Since 2026-11-28: paper trading on the 1 ITM option with a ₹20,000 daily-loss limit (live since Mon 2026-11-30; the first day validated ALL PASS); live Dhan orders parked. Since 2026-12-01: the trend confidence score (structure + levels), record only — lot sizing by it later. Since 2026-12-02: lots cut by the daily-loss room (after 12-01, the first live DAILY LOSS EXIT, ended at ₹-23,794). Since 2026-12-05: one trade at a time - only the holding playbook ran; since 2026-12-12: one open trade per playbook |
+| [**Future implementation**](docs/future-implementation.md) | Agreed 2026-11-20: the closing-auction rule for every playbook, the risk manager (open trades, new-trade limits, kill switch), trade management. Since 2026-11-22: the paper-position plan decided. P1 (`order-manager` + `position_master`), P2a (the sweep records its trades) and P2b (`risk-manager` in front, trend follows its trades, messages through `order-manager`) are live by 2026-11-23. Since 2026-11-28: paper trading on the 1 ITM option with a ₹20,000 daily-loss limit (live since Mon 2026-11-30; the first day validated ALL PASS). Live Dhan orders were parked that day and are built since 2026-12-29, for the 5 EMA; Dhan's own kill switch is not built. Since 2026-12-01: the trend confidence score (structure + levels), record only — lot sizing by it later. Since 2026-12-02: lots cut by the daily-loss room (after 12-01, the first live DAILY LOSS EXIT, ended at ₹-23,794). Since 2026-12-05: one trade at a time - only the holding playbook ran; since 2026-12-12: one open trade per playbook |
 
 ### Component docs
 
@@ -58,7 +64,8 @@ deterministic to read.
 | [strategy-trend-pullback](strategy-trend-pullback/README.md) | The 2026-11-06 reference session, the rules (setup, window, S3 stop, T1/T2, no RR gate), the replay behind them, the shadow switch, and since P2b the trade after entry (the decided trail, reproduced on all 166 replayed trades) |
 | [strategy-five-ema-short](strategy-five-ema-short/README.md) | The rules Amar set, why it reads the previous day's candles, how it was checked, the deploy and its rollback |
 | [strategy-gamma-blast](strategy-gamma-blast/README.md) | The expiry-day rules Amar set, what happens when something fails, the timers, how it was checked, how to switch it off |
-| [order-manager](order-manager/README.md) | The contract (one signal per synchronous call), the state machine (a step applies only if it moves the position forward), units = lots × the near-month NIFTY future's lot size, the offline and Neon verification, the measured time per call (~1.5 s at P1; 1.33 s warm with the connection kept, P2b), the option paper (the contract rule, the `OPTION_PAPER` switch and its cut-over, a Dhan failure raises, the offline / real-position / Neon checks) |
+| [order-manager](order-manager/README.md) | The contract (one signal per synchronous call), the state machine (a step applies only if it moves the position forward), units = lots × the near-month NIFTY future's lot size, the offline and Neon verification, the measured time per call (~1.5 s at P1; 1.33 s warm with the connection kept, P2b), the option paper (the contract rule, the `OPTION_PAPER` switch and its cut-over, a Dhan failure raises, the offline / real-position / Neon checks), and the real Dhan orders for the 5 EMA (the on / off commands, the buy, the sale, why there is never a double order, the evening check, the rollback) |
+| [dhan-order-sender](dhan-order-sender/README.md) | The four actions and what each answer means, what it lets through (1 lot at most on a buy), its network, what was checked |
 | [risk-manager](risk-manager/README.md) | The hard rules and limits it owns, the kill switch that resets each morning, the `run` block, the INSERTs that set them, the daily-loss limit in option rupees (2026-11-28), the deploys and their rollbacks |
 | [journal](journal/README.md) | Price-behaviour journal, by hand, outside the live flow: how price moves, possible trades, how it can help. One topic per file and per `algo.trading_journal` row. Not for a day's trades |
 | [layers/neon-db-driver](layers/neon-db-driver/README.md) | Why pg8000 over psycopg2, build and publish steps, connecting to Neon |
@@ -81,13 +88,19 @@ aws-algo-claude/
 │   ├── requirements.txt
 │   └── README.md
 ├── auth-dhan-broker/             Lambda: keeps a live Dhan token in SSM
-│   ├── handler.py
+│   ├── handler.py                entry point
+│   ├── dhan.py params.py         the TOTP login; the token in SSM
+│   ├── db.py schedules.py        the holiday read; switches the day's schedules
+│   ├── server.py notify.py       starts the order server (2026-12-28); Telegram
+│   ├── config.py
 │   └── README.md
 ├── daily-market-sentiment/       Lambda: daily candles, daily read, morning + evening brief
 │   ├── handler.py                entry point
 │   ├── config.py params.py       tunables; the Dhan and Telegram parameters
 │   ├── dhan.py db.py             charts client; Neon upserts
-│   ├── indicators.py sentiment.py  SMA/RSI/ATR; regime, the read
+│   ├── sentiment.py chain.py     the daily read; the option-chain numbers
+│   ├── brief.py evening.py       the morning brief; the evening brief
+│   ├── phone.py server.py        the briefs' phone layout; stops the order server (2026-12-28)
 │   ├── pd_levels.py              PDH / PDL without the closing auction
 │   ├── width_profile.py          the normal 5-min width per clock slot
 │   ├── notify.py                 Telegram
@@ -124,9 +137,18 @@ aws-algo-claude/
 │   ├── handler.py                one signal per call, one transaction, the kept connection
 │   ├── positions.py              the state machine (pure)
 │   ├── option.py                 the paper option: 1 ITM contract, buys / sells, the message line (2026-11-28)
+│   ├── live.py order.py          a real trade step at Dhan; the order as data (2026-12-29)
+│   ├── broker.py                 Dhan's side of it: orders through dhan-order-sender, reads direct
 │   ├── dhan.py params.py         option-chain + quote reads, paced; the Dhan token + client id
 │   ├── db.py notify.py           the row lock + insert / update; the Telegram send
-│   ├── config.py schema.sql      the contract version; algo.position_master, algo.option_paper_position
+│   ├── phone.py                  the phone message of every trade step
+│   ├── config.py schema.sql      the switches; algo.position_master, option_paper_position, order_master
+│   ├── iam/                      its own role's policies
+│   └── README.md
+├── dhan-order-sender/           Lambda: the only function that can place a Dhan order (2026-12-29)
+│   ├── handler.py                entry point: check, place, modify, cancel
+│   ├── dhan.py                   the request to Dhan, sent once, and what its answer means
+│   ├── params.py config.py       the Dhan token; the address, the limits on an order
 │   ├── iam/                      its own role's policies
 │   └── README.md
 ├── strategy-manager/        Lambda: a pure router - reads, computes and writes nothing
@@ -158,13 +180,13 @@ aws-algo-claude/
 │   ├── iam/                      its role's policies, and the manager's invoke grant
 │   └── README.md
 ├── strategy-five-ema-short/     Lambda: the 5 EMA short, every 5-min tick
-├── strategy-gamma-blast/        Lambda: the expiry-day gamma blast, every minute 13:59-15:19
 │   ├── handler.py                entry point: follow the open short, or look for one
 │   ├── five_ema.py               the rules: EMA, levels, setup, entry, exit
 │   ├── record.py ordermgr.py     the signals + messages; the sync call to order-manager
 │   ├── db.py config.py           the previous day's candles; every setting
 │   ├── iam/                      its own role's policies
 │   └── README.md
+├── strategy-gamma-blast/        Lambda: the expiry-day gamma blast, every minute 13:59-15:19
 ├── trading-calendar/             reference data: exchange holidays (no Lambda)
 │   ├── schema.sql                algo.trading_holiday
 │   ├── seed_2026.sql             16 holidays, from NSE's circular
@@ -192,6 +214,7 @@ Two planes on different clocks, deliberately uncoupled:
   It reads `algo.trading_holiday`: on a holiday it **disables** the daily and
   intraday schedules and stops without minting anything; otherwise it mints a
   Dhan access token via TOTP, writes it to SSM, and **enables** those schedules.
+  Its last step, since 2026-12-28, starts the order server.
   So no session function authenticates itself, nothing is refreshed by hand, and
   nothing is invoked on a holiday at all.
 - **Each weekday at 09:35** — `daily-market-sentiment` fetches daily candles for
@@ -203,8 +226,9 @@ Two planes on different clocks, deliberately uncoupled:
 - **Each weekday at 15:45** (since 2026-11-23) — the same function, on a second
   schedule, sends the evening brief: the close, VIX, the levels filled, the
   option chain, the day's trend, the paper trades, tomorrow's levels (its
-  ALERTS line went with the raw alerts, 2026-11-23). It only reads. Both
-  schedules are in `auth-dhan-broker`'s holiday gate.
+  ALERTS line went with the raw alerts, 2026-11-23). It writes nothing to the
+  database; since 2026-12-28 it also stops the order server and the brief says so.
+  Both schedules are in `auth-dhan-broker`'s holiday gate.
 - **Every 15 minutes from 09:45 to 15:30, plus a 15:35 closing sweep** —
   `intraday-data-loader` fills `candle_5min`, `candle_15min` and `candle_1hr`
   for NIFTY and the current-month future. 25 invocations a trading day, and
@@ -244,7 +268,7 @@ Two planes on different clocks, deliberately uncoupled:
   session, hands the newest candle's entries and trade steps to `order-manager`
   (which records them in `position_master` and sends them to Telegram), and
   upserts its alert register to `playbook_alerts`. Since 2026-12-20 the same tick
-  also goes to `strategy-five-ema-short`, the 5 EMA short (paper, 1 lot). **Since 2026-11-23 (P2b)
+  also goes to `strategy-five-ema-short`, the 5 EMA short (1 lot). **Since 2026-11-23 (P2b)
   `risk-manager` sits in front of all of it:** it reads the kill switch and the
   limits (`risk_control`) and today's positions, and gives each playbook its
   mode — no new trade after 15:00, every trade out at the 15:10 close, and
@@ -254,9 +278,14 @@ Two planes on different clocks, deliberately uncoupled:
   (live since Mon 2026-11-30) each index step that changes quantity also buys or
   sells the paper 1 ITM option** at Dhan's live price, recorded in
   `option_paper_position`; the daily-loss limit (₹20,000) watches that record.
-  Exits are still decided on the index. `pattern_events`, that register,
-  `position_master` and `option_paper_position` (both written only by
-  `order-manager`) are the tables the strategy plane writes.
+  Exits are still decided on the index. **Since 2026-12-29 22:27 IST a new 5 EMA
+  trade buys and sells that option for real instead of on paper**: `order-manager`
+  → `dhan-order-sender` → the order server → Dhan
+  ([how](docs/architecture.md#how-a-real-order-reaches-dhan)). The ₹20,000 limit
+  counts real and paper trades together. `pattern_events`, that register,
+  `position_master`, `option_paper_position` and `order_master` (all three written
+  only by `order-manager`), and `strategy-gamma-blast`'s `option_1m`, are the
+  tables the strategy plane writes.
 - **On failure, and only on failure** — `error-notifier` picks errors out of
   every function's CloudWatch log group and pushes them to Telegram. It catches
   timeouts and import errors too, which no `try/except` inside a function can

@@ -215,7 +215,7 @@ holidays also."
 Dhan takes live orders from one registered address only, and a Lambda's address changes. A small EC2
 server (`t4g.nano`, ap-south-1b) holds the fixed address. `server.py` starts it here, after the token is
 stored and the schedules are on; [daily-market-sentiment](../daily-market-sentiment/README.md)'s evening
-run stops it. **No order goes through it yet**: order-manager does not use it.
+run stops it. Since 2026-12-29 the 5 EMA's real orders go through it, sent by [dhan-order-sender](../dhan-order-sender/README.md).
 
 - **A holiday or a weekend starts nothing**: the run ends before a token is minted. A failed token starts nothing either.
 - **AWS can refuse a start** (`InsufficientInstanceCapacity`: no free machine of this size in the zone; refused for
@@ -231,7 +231,7 @@ run stops it. **No order goes through it yet**: order-manager does not use it.
 layers and timeout unchanged). **Rollback: version 2** = `RJzHWxGN…`.
 Tested: 18 offline cases; the real start with this role in a throwaway Lambda (10.6 s, the fixed address, Dhan reached
 through it); the whole new handler in a throwaway Lambda with the Dhan login, the token write and the schedule switch
-replaced. **Not yet run: the live schedule** - the first is Tue 2026-12-29 07:45.
+replaced. **First live day Tue 2026-12-29:** started with the 07:45 run, stopped with the 15:45 evening brief.
 
 ## Why there is no renew path
 

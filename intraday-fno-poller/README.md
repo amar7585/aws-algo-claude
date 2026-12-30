@@ -18,7 +18,7 @@ every snapshot now holds exactly 10. See [Schedule](#schedule) and
 
 | | |
 |---|---|
-| Schedule | three rules, `Asia/Kolkata`, **71 runs a day**, one minute past each five-minute mark except 15:26 — see [Schedule](#schedule) |
+| Schedule | three rules, `Asia/Kolkata`, **71 runs a day**, 67 of them **5 seconds after a five-minute close** since 2026-12-30 11:10 IST; the first three and 15:31 in the minute after it; none at 15:26 — see [Schedule](#schedule) |
 | Writes | `algo.fno_5m_snapshot`, `algo.fno_5m_leg` — one transaction |
 | Reads | `algo.instrument_master`, and its own previous row |
 | Invokes / invoked by | invoked by nothing. **Since 2026-11-09 13:52:** as its LAST step it hands each committed tick to `pattern-recorder` v2.1 (`Event`, `recorder.py`), behind `PATTERN_RECORDER_FUNCTION_NAME` (unset = off). See [The hand-off to pattern-recorder](#the-hand-off-to-pattern-recorder) |
@@ -99,13 +99,38 @@ No reference pointer is stored. The 15-minute reference is joined at read time, 
 Three rules, all `Asia/Kolkata`, flexible window off:
 
 ```
-intraday-fno-poller-open      cron(36,41,46,51,56 9 ? * MON-FRI *)        5 runs   09:36-09:56
-intraday-fno-poller-session   cron(1/5 10-14 ? * MON-FRI *)             60 runs   10:01-14:56
-intraday-fno-poller-close     cron(1,6,11,16,21,31 15 ? * MON-FRI *)     6 runs   15:01-15:31
+intraday-fno-poller-open      cron(36,41,46,49,54,59 9 ? * MON-FRI *)     6 runs   closes 09:35-10:00
+intraday-fno-poller-session   cron(4/5 10-14 ? * MON-FRI *)             60 runs   closes 10:05-15:00
+intraday-fno-poller-close     cron(4,9,14,19,31 15 ? * MON-FRI *)        5 runs   closes 15:05-15:20, 15:30
 ```
 
-**71 runs.** One minute past each mark so it does not start on the same second as
-`intraday-data-loader`, which fires on the quarter hour. The last run (15:31) stamps the
+each with the input `{"scheduled_at": "<aws.scheduler.scheduled-time>"}`.
+
+### 5 seconds after the close
+
+**Amar 2026-12-30:** "instead of waiting 1 min wait for 5 sec", then "ok change the timer to 5 sec now". Live since 11:08 IST that day, first
+run for the 11:10 close.
+
+EventBridge promises only the minute: the old timer, one minute after the close, fired 39 s into it every time, so a run began
+99 s after its close. Now the timer is set for the minute **before** the close and the function waits for the rest
+(`handler.wait_for_close`). A Lambda retry carries the same `scheduled_at`, so it never waits for the next close.
+
+- **09:36, 09:41 and 09:46 stay a minute after the close.** The 09:35 daily read and the day's first 15-minute row (09:45) are written in
+  that minute, and without them nothing trades. 15:31 stays too: it only records.
+- **Is the candle ready?** Measured on the live account 2026-12-30, closes 10:00 to 10:25: 5 s after the close the closed candle of the index and
+  of the future was final in every field (OHLC, volume, OI) and the new candle was there, 6 of 6. If the new one is missing, Dhan is read again,
+  3 times at most; then the run fails, because a row without it would overwrite the previous tick's.
+- **First run:** the 5 EMA was done 39 s after the close; on 2026-12-29 the median was 124 s.
+- **At a quarter hour the 15-minute row of that moment is not there yet** (it is written 66-94 s after the mark), so `pattern-recorder` hands on the
+  one from 15 minutes before. The trend and the sweep read it, the 5 EMA's entries do not. Since 2026-11-01 the day trend differed between the two rows
+  at 6 of 57 trend trades.
+- **Comparing days:** `captured_at` is 5 s after the close instead of 99 s, so spot, OI and the option prices of a row are read about a minute and a half
+  earlier than on days before.
+- **Timeout 180 s** (was 120): the wait can take up to a minute.
+- **Rollback:** the three old crons without the input. The code runs with them as before. `order-manager`'s `BUY_MAX_AGE_SECONDS`
+  must go back to 165 with them, or no real buy gets through.
+
+**71 runs.** The last run (15:31) stamps the
 15:25 bar, the day's final one, so no 15:35 sweep is needed. A single `cron(1/5 10-15 …)`
 would run past the close.
 
@@ -120,12 +145,10 @@ What is given up is the 15:26 live chain reading. The 15:20 bar's futures volume
 in `candle_5min`, and its OI change is `fut_bar_oi − fut_bar_oi_change` on the 15:25 row
 minus `fut_bar_oi` on the 15:20 row.
 
-> **A one-minute offset is thinner than a two-minute one.** The loader (~15–27 s) and then
-> `intraday-market-sentiment` (~22 s) run back to back from the quarter hour, so on every
-> third tick this function can overlap the tail of that chain. Dhan's limit is per account;
-> each function paces itself but neither knows about the other. The client retries `DH-904`
-> with backoff, so an overlap should slow a run rather than fail it — watch the first
-> sessions. If it does bite, moving to +2 minutes changes only the three cron strings.
+> **At a quarter hour two chains read Dhan.** This function reads 5–25 s after the mark, `pattern-recorder` until
+> about 36 s; `intraday-data-loader` starts 19–47 s after it (measured 2026-12-29). Dhan's limit is per account; each
+> function paces itself but neither knows about the other. The client retries `DH-904` with backoff, so an overlap
+> slows a run rather than fails it.
 
 `FIRST_RUN` (09:35) and `LAST_RUN` (15:35) are a second line of defence against a manual
 invocation, not the mechanism.
@@ -281,7 +304,7 @@ and delete semantics:
 | Handler | `handler.lambda_handler` — set under **Code → Runtime settings**, not Configuration → General |
 | Runtime | Python 3.14, zip package |
 | Layers | `neon-db-driver` + `neon-access` — attach **before** uploading code |
-| Memory / timeout | 256 MB (to be measured) / **120 s** — absorbs a `DH-904` backoff of 56 s |
+| Memory / timeout | 256 MB (to be measured) / **180 s** (since 2026-12-30, was 120) — up to a minute of waiting for the close, and a `DH-904` backoff of 56 s |
 | Secrets | `/algo/dhan/token`, `/algo/neon/connection` — no environment variables |
 
 **Upload a zip; do not paste into the console editor** — a browser paste of a long handler

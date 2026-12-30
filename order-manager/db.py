@@ -205,6 +205,11 @@ def insert_order(cursor, fields, table=ORDER_TABLE):
     return int(cursor.fetchall()[0][0])
 
 
+def lock_trade(cursor, playbook, entry_ts, position_type):
+    """One run at a time decides whether a trade is bought or given up: held until this transaction ends."""
+    cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s::text, 0))", [f"{playbook}|{int(entry_ts)}|{position_type}"])
+
+
 def update_order(cursor, order_id, fields, table=ORDER_TABLE):
     bad = sorted(set(fields) - ORDER_UPDATABLE)
     if bad:

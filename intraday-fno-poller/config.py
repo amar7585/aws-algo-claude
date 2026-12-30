@@ -66,14 +66,28 @@ MONTH_ABBREVIATIONS = (
 SESSION_START = datetime.time(9, 15)
 SESSION_END = datetime.time(15, 30)
 
-# THIS FUNCTION IS ON ITS OWN CRON, three EventBridge rules, 71 runs a day,
-# offset ONE MINUTE past each five-minute mark so it does not start on the
-# same second as intraday-data-loader (09:45, 10:00 ... every quarter hour):
+# THIS FUNCTION IS ON ITS OWN CRON, three EventBridge rules, 71 runs a day.
 #
-#   -open     cron(36,41,46,51,56 9 ? * MON-FRI *)        09:36 - 09:56
-#   -session  cron(1/5 10-14 ? * MON-FRI *)               10:01 - 14:56
-#   -close    cron(1,6,11,16,21,31 15 ? * MON-FRI *)      15:01 - 15:31
+# SINCE 2026-12-30 A RUN STARTS 5 SECONDS AFTER ITS CANDLE CLOSES (Amar: "instead
+# of waiting 1 min wait for 5 sec"). EventBridge promises only the minute - it
+# fired about 39 s into it, every time - so the timer is set for the minute
+# BEFORE the close and the run waits for the rest (handler.wait_for_close):
 #
+#   -open     cron(36,41,46,49,54,59 9 ? * MON-FRI *)
+#   -session  cron(4/5 10-14 ? * MON-FRI *)
+#   -close    cron(4,9,14,19,31 15 ? * MON-FRI *)
+#
+# each with the input {"scheduled_at": "<aws.scheduler.scheduled-time>"}.
+# 09:36, 09:41 and 09:46 STAY A MINUTE AFTER THE CLOSE: the 09:35 daily read and
+# the first 15-minute row (09:45) are written in that minute, and without them
+# nothing can trade. 15:31 stays as well - it only records.
+#
+# Measured 2026-12-30, 10:00-10:25: 5 s after the close the closed candle of the
+# index and of the future was already final, and the new one was there, 6 of 6.
+START_AFTER_CLOSE_SECONDS = 5
+TIMER_LEAD_SECONDS = 60         # a timer this close before a mark waits for it
+NEW_BAR_READS = 3               # tries until Dhan shows the candle that has just begun
+
 # THERE IS NO 15:26 RUN. Every run after 15:25 sees 15:25 as its newest bar
 # (there is no 15:30 bar), so 15:26 and 15:31 would both stamp snapshot_ts
 # 15:25 and the later one would overwrite the earlier. 15:31 is the one kept:

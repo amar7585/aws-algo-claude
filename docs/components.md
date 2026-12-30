@@ -7,9 +7,9 @@
 | Component | Kind | Cadence | Status | Docs |
 |---|---|---|---|---|
 | `instrument-master-loader` | Lambda function | monthly | **built, running** | [README](../instrument-master-loader/README.md) |
-| `auth-dhan-broker` | Lambda function | daily, weekdays 07:30 Mon → 08:30 Fri — also the holiday gate | **built, running** | [README](../auth-dhan-broker/README.md) |
+| `auth-dhan-broker` | Lambda function | daily, weekdays 07:30 Mon → 08:30 Fri — also the holiday gate; since 2026-12-28 it starts the order server after the token | **built, running** (`YbyzvqiF…` since 2026-12-28 21:18, rollback version 2) | [README](../auth-dhan-broker/README.md) |
 | `trading-calendar` | reference data, no Lambda | seeded by hand, yearly | **seeded** | [README](../trading-calendar/README.md) |
-| `daily-market-sentiment` | Lambda function | weekdays 09:35 (daily read + morning brief) and 15:45 (evening brief, since 2026-11-23) | **built, running** (`FYjTO03Q…` since 2026-12-25 10:29 - the PDH / PDL cut at 15:30 for sessions from 2026-12-07, rollback version 8 = `tJQoYh6h…`) | [README](../daily-market-sentiment/README.md) |
+| `daily-market-sentiment` | Lambda function | weekdays 09:35 (daily read + morning brief) and 15:45 (evening brief, since 2026-11-23; it also stops the order server, since 2026-12-28) | **built, running** (`FYjTO03Q…` 2026-12-25 10:29 - the PDH / PDL cut at 15:30 for sessions from 2026-12-07, rollback version 8 = `tJQoYh6h…`; the order server's stop 2026-12-28 21:18, rollback version 9 = `FYjTO03Q…`; **`7DaJ+euF…` since 2026-12-29 21:31 - the gamma blast in the evening brief, rollback version 10 = `1k8rn6hg…`**) | [README](../daily-market-sentiment/README.md) |
 | `neon-db-driver` | Lambda layer | — | **built** | [README](../layers/neon-db-driver/README.md) |
 | `neon-access` | Lambda layer | — | **built** | [README](../layers/neon-access/README.md) |
 | `intraday-data-loader` | Lambda function | every 15 min, 09:45–15:35 — **the only intraday cron**, as three rules | **built, running** | [README](../intraday-data-loader/README.md) |
@@ -19,13 +19,15 @@
 | `market-classifier` (function) | Lambda function | invoked by sentiment, 25×/day — **judges** | **built, running** | [README](../market-classifier/README.md) |
 | `pattern-detector` | Lambda function | invoked by the classifier, ≤25×/day — the turn rule, **log-only since 2026-11-09 16:04** | **built, running** | [README](../pattern-detector/README.md) |
 | `pattern-recorder` | Lambda function | invoked by `intraday-fno-poller` as its last step, 71×/day — v2.1 patterns (rules v2.2 since 2026-11-19, v2.3 since 2026-12-20, v2.4 since 2026-12-25) → `pattern_events`, alerts on to the strategy plane once each (to Telegram as well until 2026-11-23 23:33, when that code was removed); since 2026-11-14 also hands **every** tick on — to strategy-manager until 2026-11-23 17:22, to `risk-manager` since; since 2026-12-09 each handed-over index candle carries `vwap`, `fut_close`, `fut_vwap` | **built, running** (v2.1 live since 2026-11-09 16:04; v2.0 from 2026-11-06 09:45; no Telegram since 2026-11-23 23:33; `K+UvjoKq…` 2026-12-09 17:51 - the VWAPs; **`lgqjUXzi…` since 2026-12-20 19:27** - rules v2.3, PDH / PDL without the closing auction, rollback version 5 = `K+UvjoKq…`; **`UkmJzP7m…` since 2026-12-25 10:29** - rules v2.4, that cut at 15:30 for sessions from 2026-12-07, rollback version 6 = `lgqjUXzi…`) | [README](../pattern-recorder/README.md) |
-| `risk-manager` | Lambda function | on each v2.1 alert and every 5-min tick, invoked by `pattern-recorder` — the kill switch, the hard rules (15:00, the 15:15 time exit), the limits (since 2026-11-28 the daily loss in option rupees, ₹20,000, from the paper option record + one batched Dhan quote while an option is open); hands strategy-manager the payload + `run`; since 2026-12-01 `run` also carries the **trend confidence score** (per side; record only until 2026-12-09; since 2026-12-09 structure + levels + VWAP, −3..+3, with each side's lots - +3 → 3, 0..+2 → 2, below 0 → 1 - which size the trend's entries); since 2026-12-12 one open trade per playbook (the trend and the sweep can each hold one); since 2026-12-20 at most 3 trades a day for the 5 EMA short; since 2026-12-26 17:34 +1 in the score when price is moving away from VWAP (−3..+4), and since 18:10 that day no trend and no sweep on an expiry day | **built, running** (P2b, live 2026-11-23 17:22 IST; first session 2026-11-25; `hcXjKr4u…` 2026-11-28 18:08; `xPSb//xD…` 2026-12-01 08:53; `zQs9B+QN…` 2026-12-02 09:38 (lots by room, run v2); `rCP+lkWq…` 2026-12-05 15:09 (one trade at a time); `9gCgIbkB…` 2026-12-09 17:51 (VWAP in the score, lots by score); `kLkaNbe5…` 2026-12-12 19:39 (one open trade per playbook); `Orn2Tmst…` 2026-12-20 13:38 (the 5 EMA's 3 a day); `UkeBz+kS…` 2026-12-26 17:34 (+1 away from VWAP); **`j0QI9Mk6…` since 2026-12-26 18:10** (trend and sweep off on expiry days), rollback version 10 = `UkeBz+kS…`) | [README](../risk-manager/README.md) |
+| `risk-manager` | Lambda function | on each v2.1 alert and every 5-min tick, invoked by `pattern-recorder` — the kill switch, the hard rules (15:00, the 15:15 time exit), the limits (since 2026-11-28 the daily loss in option rupees, ₹20,000, from the paper option record + one batched Dhan quote while an option is open); hands strategy-manager the payload + `run`; since 2026-12-01 `run` also carries the **trend confidence score** (per side; record only until 2026-12-09; since 2026-12-09 structure + levels + VWAP, −3..+3, with each side's lots - +3 → 3, 0..+2 → 2, below 0 → 1 - which size the trend's entries); since 2026-12-12 one open trade per playbook (the trend and the sweep can each hold one); since 2026-12-20 at most 3 trades a day for the 5 EMA short; since 2026-12-26 17:34 +1 in the score when price is moving away from VWAP (−3..+4), and since 18:10 that day no trend and no sweep on an expiry day | **built, running** (P2b, live 2026-11-23 17:22 IST; first session 2026-11-25; `hcXjKr4u…` 2026-11-28 18:08; `xPSb//xD…` 2026-12-01 08:53; `zQs9B+QN…` 2026-12-02 09:38 (lots by room, run v2); `rCP+lkWq…` 2026-12-05 15:09 (one trade at a time); `9gCgIbkB…` 2026-12-09 17:51 (VWAP in the score, lots by score); `kLkaNbe5…` 2026-12-12 19:39 (one open trade per playbook); `Orn2Tmst…` 2026-12-20 13:38 (the 5 EMA's 3 a day); `UkeBz+kS…` 2026-12-26 17:34 (+1 away from VWAP); `j0QI9Mk6…` 2026-12-26 18:10 (trend and sweep off on expiry days); **`lgP0wUp4…` since 2026-12-29 21:31** (answers the gamma blast), rollback version 11 = `j0QI9Mk6…`) | [README](../risk-manager/README.md) |
 | `strategy-manager` | Lambda function | on each v2.1 alert, invoked by `risk-manager` since 2026-11-23 (context v4: each playbook gets the risk manager's mode) — a pure router: `day_trend` up/down → the trend playbook, `none` → nothing (registry removed with bias, 2026-11-19); on **every 5-min tick** (since 2026-11-14) → `TICK_PLAYBOOKS` | **built, running** (`8EFZ9y+5…` since 2026-12-02 09:38 - accepts run v2, rollback version 2 = `jqV8KvNo…`) | [README](../strategy-manager/README.md) |
 | `strategy-range-liquidity-sweep` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-11-14; before that on a no-trend `sideways\|range-bound` alert) — one rule set since 2026-11-19, trade follow-up (since 2026-11-22: 2 of 3 lots booked at T1, the 15-min range midpoint; the last lot to T2), alert register → `playbook_alerts`; trades recorded through `order-manager` since P2a (2026-11-22), messages through it since P2b (2026-11-23) | **built, running** (sending since 2026-11-14 18:25; register on since 22:01; first live session 2026-11-16; `LEjjCOfb…` 2026-12-02 09:38 (lots by room); **`e4aCxyFT…` since 2026-12-05 15:09** - one trade at a time, never opens late; rollback version 16 = `LEjjCOfb…`; since 2026-12-12 19:39 it also runs while the trend holds a trade - one open trade per playbook, a risk-manager change only; not run on an expiry day since 2026-12-26 18:10, also a risk-manager change only) | [README](../strategy-range-liquidity-sweep/README.md) |
 | `strategy-trend-pullback` | Lambda function | on an alert whose `day_trend` is up or down — the trend-day hold playbook; since P2b (2026-11-23) also on every tick while it holds a position: entries through `order-manager`, the decided trail after entry; since 2026-12-09 the VWAP entry check (index and future) and the score's lots | **built, running** (sending since 2026-11-11 16:56; shadow from 2026-11-09 22:33; `TNPmQWKJ…` 2026-12-02 09:38 (lots by room); `wfjjQNt1…` 2026-12-05 15:35 (the early protect); **`r5wmb68y…` since 2026-12-09 17:51** - the VWAP check + lots by score, rollback version 8 = `wfjjQNt1…`; not run on an expiry day since 2026-12-26 18:10, a risk-manager change only) | [README](../strategy-trend-pullback/README.md) |
-| `strategy-five-ema-short` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-12-20) — the 5 EMA short at the 15-min high / low, PDH and PDL: SL = the setup candle's high, target 1:2, 1 lot, its own one position; every step through `order-manager` | **built, live on paper** (`IS+TC7MH…` since 2026-12-20 13:20, connected 13:22; first session Mon 2026-12-21) | [README](../strategy-five-ema-short/README.md) |
+| `strategy-five-ema-short` | Lambda function | on **every 5-min tick**, via the manager's `TICK_PLAYBOOKS` (since 2026-12-20) — the 5 EMA short at the 15-min high / low, PDH and PDL: SL = the setup candle's high, target 1:2, 1 lot, its own one position; every step through `order-manager` | **built, live**, on paper from 2026-12-20, **real Dhan orders since 2026-12-29 22:27 IST** (an order-manager switch; this function is unchanged: `IS+TC7MH…` since 2026-12-20 13:20, connected 13:22; first session Mon 2026-12-21) | [README](../strategy-five-ema-short/README.md) |
 | `strategy-gamma-blast` | Lambda function | **every minute 13:59 to 15:19 IST, Mon to Fri**, its own schedules (since 2026-12-29); leaves at once unless the option expires today — the expiry-day gamma blast: the ATM option up 20% in one minute, 1 lot; asks `risk-manager`, buys and sells through `order-manager` | **built, live on paper** (`U4a4QBp4…` since 2026-12-29 22:28; first expiry day Tue 2027-01-05) | [README](../strategy-gamma-blast/README.md) |
-| `order-manager` | Lambda function | synchronous invoke, one signal per call — from the sweep (P2a, since 2026-11-22 22:16), trend and risk-manager (P2b, since 2026-11-23). The only writer of `position_master` and the only sender of trade messages. Since 2026-11-28 also the paper 1 ITM option (`OPTION_PAPER=on`, from Mon 2026-11-30) → `option_paper_position`, priced live from Dhan (data reads only), one option line on the message. Since 2026-12-01 it stores the risk manager's confidence score on each opening row (`position_master.confidence`) with one line on the entry message (record only until 2026-12-09; since then the line shows the VWAP part) | **built, running** (P1 2026-11-22 21:16 IST; the kept connection + 256 MB since 2026-11-23 15:32; `0b6JDpBs…` 2026-11-28 18:08; `S+ZcDcpZ…` 2026-12-01 08:52; **`/NbCNtDU…` since 2026-12-09 17:51** (the confidence line), rollback version 4 = `S+ZcDcpZ…`) | [README](../order-manager/README.md) |
+| `order-manager` | Lambda function | synchronous invoke, one signal per call — from the sweep (P2a, since 2026-11-22 22:16), trend and risk-manager (P2b, since 2026-11-23). The only writer of `position_master` and the only sender of trade messages. Since 2026-11-28 also the paper 1 ITM option (`OPTION_PAPER=on`, from Mon 2026-11-30) → `option_paper_position`, priced live from Dhan (data reads only), one option line on the message. Since 2026-12-01 it stores the risk manager's confidence score on each opening row (`position_master.confidence`) with one line on the entry message (record only until 2026-12-09; since then the line shows the VWAP part). **Since 2026-12-29 the 5 EMA's trades are real Dhan orders** (`LIVE_PLAYBOOK`) → `order_master`, sent through `dhan-order-sender` | **built, running** (P1 2026-11-22 21:16 IST; the kept connection + 256 MB since 2026-11-23 15:32; `0b6JDpBs…` 2026-11-28 18:08; `S+ZcDcpZ…` 2026-12-01 08:52; `/NbCNtDU…` 2026-12-09 17:51 (the confidence line); the phone message format `0mHG9CmQ…` 2026-12-23 10:53 and `0Sj+Rgo5…` 2026-12-24 11:43; real orders `g09FWfcg…` 2026-12-29 21:24, rollback version 7 = `0Sj+Rgo5…`; `oRcw9r7L…` 2026-12-29 21:31 (the gamma blast's contract); **`gY8SwsdD…` since 2026-12-29 23:15** (real orders at the ask / the bid), rollback version 9 = `oRcw9r7L…`; **`BrC4t9qo…` since 2026-12-30 09:58** (one try for a real buy), rollback version 10 = `gY8SwsdD…`; **`kEqeZPOM…` since 2026-12-30 11:08** (its buy limit follows the 5-second start), rollback version 11 = `BrC4t9qo…`) | [README](../order-manager/README.md) |
+| `dhan-order-sender` | Lambda function | synchronous invoke by `order-manager` only, for a real trade: check, place, modify, cancel. The only function that can place a Dhan order; it runs in the order server's private subnet | **built, running** (`riVRpL40…` since 2026-12-29 21:20; no real order yet) | [README](../dhan-order-sender/README.md) |
+| the order server | EC2 `t4g.nano`, ap-south-1b | on a trading day, from the morning token to the evening brief | **built, running** (since 2026-12-28 21:18; first day 2026-12-29) | [how a real order reaches Dhan](architecture.md#how-a-real-order-reaches-dhan) |
 
 Everything above the divider exists and runs. See
 [architecture.md](architecture.md) for why none of these sit inside a state
@@ -48,8 +50,9 @@ every 15 minutes from 10:00 to 14:45, then `intraday-data-loader-close` at
 because one cron spanning 10–15 would keep firing past the close; spelling out
 the last hour is what lands the final run exactly on 15:35. Since 2026-10-16
 there is a second, independent intraday trio, `intraday-fno-poller-open/
--session/-close` — every five minutes, 09:36 to 15:31, one minute past each
-mark except 15:26 (it would re-stamp the 15:25 bar), 71 runs a day. It is
+-session/-close` — 71 runs a day: 5 seconds after every five-minute close since
+2026-12-30, the first three (09:36-09:46) and 15:31 in the minute after it, none
+at 15:26 (it would re-stamp the 15:25 bar). It is
 chained from nothing, and since 2026-11-09 it hands each committed tick to
 `pattern-recorder`, which hands the v2.1 alerts — through `risk-manager` since
 2026-11-23 — to `strategy-manager` (they went to Telegram too until 2026-11-23);
@@ -117,9 +120,9 @@ function has to authenticate itself and no token is refreshed by hand.
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip package, 7 modules |
+| Runtime | Python 3.14, zip package, 8 modules |
 | Layer | `neon-db-driver`, `neon-access` — for the holiday read only |
-| Package contents | `handler`, `config`, `params`, `dhan`, `db`, `notify`, `schedules` |
+| Package contents | `handler`, `config`, `params`, `dhan`, `db`, `notify`, `schedules`, `server` (starts the order server, 2026-12-28) |
 | Schedule | `auth-dhan-broker-mon` … `-fri`, `Asia/Kolkata`: 07:30, 07:45, 08:00, 08:15, 08:30, each with retries at +5 and +10 min (from 2026-11-09; until then `cron(0 8 ? * MON-FRI *)`) |
 | Reads | `algo.trading_holiday`, `/algo/neon/connection`, `/algo/telegram/brief` |
 | Writes | `/algo/dhan/token` (SSM `SecureString`) |
@@ -166,14 +169,14 @@ its last 30 minutes against. Seven Dhan calls at 09:35 (27.5 s on 2026-11-23).
 A second schedule at 15:45 (since 2026-11-23) runs it with `{"brief": "evening"}`:
 the **evening brief** — the close against PDC, VIX, the levels filled today, the
 option chain, the day's trend, the paper trades from `position_master`, tomorrow's
-levels (its ALERTS line went with the raw alerts, 2026-11-23). That run only reads (three Dhan calls) and
-writes nothing. Both briefs are always sent: a missing input becomes a marked line,
+levels (its ALERTS line went with the raw alerts, 2026-11-23). That run writes nothing (three Dhan
+calls); since 2026-12-28 it also stops the order server, and the brief says so. Both briefs are always sent: a missing input becomes a marked line,
 logged at ERROR, never raised (a raise would make the retries re-send the brief).
 
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip package, 11 modules |
+| Runtime | Python 3.14, zip package, 14 modules |
 | Layers | `neon-db-driver`, `neon-access`, `market-classifier` |
 | Schedule | `daily-market-sentiment-daily`, `cron(35 9 ? * MON-FRI *)`; `daily-market-sentiment-evening`, `cron(45 15 ? * MON-FRI *)` with input `{"brief": "evening"}` — both in `auth-dhan-broker`'s holiday gate |
 | Switches | `MORNING_BRIEF_V2=on`, `EVENING_BRIEF=on` (unset = shadow: built and logged, not sent) |
@@ -472,7 +475,8 @@ calibration. The rules, the replay and the reference session are in its
 ### strategy-five-ema-short
 
 A short when price stretches above the 5 EMA at one of the four levels and gives way (Amar, 2026-12-20:
-its own playbook, shorts only, all four levels, target 1:2, 1 lot, paper).
+its own playbook, shorts only, all four levels, target 1:2, 1 lot). On paper from 2026-12-20; **real Dhan orders since
+2026-12-29 22:27 IST** (Amar: "no shadow mode make 5 ema live"). The switch is `order-manager`'s; this function did not change.
 
 | | |
 |---|---|
@@ -509,11 +513,29 @@ price jumps 20% in one minute. Option prices only, paper, 1 lot.
 It runs outside the 5-min chain because a jump lasts a minute or two. Every limit stays with the risk manager. Its rules and the
 checks are in its [README](../strategy-gamma-blast/README.md).
 
+### dhan-order-sender
+
+The only function that can place, change or cancel a Dhan order (since 2026-12-29). It sends what `order-manager` hands it and
+says what Dhan answered; it holds no trading logic.
+
+| | |
+|---|---|
+| Entry point | `handler.lambda_handler` |
+| Runtime | Python 3.14, zip package, 4 modules, no layer; 30 s, 256 MB |
+| Trigger | synchronous invoke by `order-manager`, the only role with the right |
+| Network | the order server's private subnet: out over IPv6 on 443, through the server, nothing in |
+| Reads | `/algo/dhan/token` |
+| Writes | no table - `order-manager` keeps `order_master` |
+| Limits | a buy of at most 1 lot (`MAX_BUY_UNITS` 65); NIFTY options, intraday limit orders only |
+
+The path and the order server: [architecture.md](architecture.md#how-a-real-order-reaches-dhan). The answers and the checks are in
+its [README](../dhan-order-sender/README.md).
+
 ## Planned
 
 What is still open:
 
-- **Dhan orders and Dhan's kill switch: parked 2026-11-28** (Amar: "we are doing paper trading"). Each needs its own approval; they would need a static IP (VPC + NAT + Elastic IP), not pursued.
+- **Dhan's own kill switch: not built.** Its own plan and approval. (Dhan orders, parked with it on 2026-11-28, are live for the 5 EMA since 2026-12-29.)
 - **Market structure as its own playbook: on hold since 2026-11-30** (Amar: structure is a confirmation, not the decider). It is part of the confidence score instead.
 - **The futures' 15:30 / 15:35 candles: not decided.** F&O trades to 15:40, but every component stops at 15:30, so they are never stored. See [the closing auction](architecture.md#the-closing-auction-the-index-stops-at-1515).
 - **Backtesting** the playbooks under this architecture: neither agreed nor designed. `trading-algo/backtest/`
@@ -526,7 +548,7 @@ What is still open:
 
 - **The closing-auction rule for every playbook:** no new trade after 15:00, any live trade out at 15:15. `risk-manager` owns both (P2b). The sweep had an interim of its own from 2026-11-20 22:48.
 - **The risk manager:** one place for open trades, new-trade limits and the kill switch.
-- **Trade management**, which it reads positions from: a paper record, written only by `order-manager`. This repo still places no orders.
+- **Trade management**, which it reads positions from: a position record, written only by `order-manager`: paper only until 2026-12-29, since then also the 5 EMA's real Dhan orders.
 
 What was built, in order (section 5 of [future-implementation.md](future-implementation.md) has the decisions and the numbers):
 - P1: `order-manager` and `algo.position_master` (2026-11-22 21:16);
@@ -542,7 +564,9 @@ What was built, in order (section 5 of [future-implementation.md](future-impleme
 - **VWAP entry check + lots by the confidence score, deployed 2026-12-09 17:51 IST** (Amar, after the 12-08 13:40 long below VWAP: "add vwap check to trend entry ... in both index as well as future use vwamp and allocate it in confidance score as well", "Option 2", "Yes, deploy"): pattern-recorder hands every candle with the index's and the future's session VWAP; the trend stands down unless the trigger candle closes beyond both; the score = structure + levels + VWAP (−3..+3) and gives the trend's lots (+3 → 3, 0..+2 → 2, below 0 → 1; still cut by the room; the sweep keeps 3). Judged losses first on clean data (Amar: "we need to focus on lossess not on profit"): 18 sessions 11-02..11-27 max drawdown −₹10,106 vs −₹11,816, worst trade −₹6,545 vs −₹8,851 (total +₹53,573 vs +₹70,507); 7 live days (index ₹) drawdown −₹7,468 vs −₹25,574, worst day −₹6,266 vs −₹14,800. Runner section V + L check it;
 - **The 5 EMA short, deployed Sun 2026-12-20 13:22 IST** on paper, 1 lot, with at most 3 trades a day of its own (risk-manager, 13:38 IST): see [strategy-five-ema-short](#strategy-five-ema-short).
 - **+1 in the confidence score when price is moving away from VWAP, deployed Sat 2026-12-26 17:34 IST** (Amar: "dont change rules just add +1 confidance score in existing trade thats it"): risk-manager only (`UkeBz+kS…`, rollback version 9); score −3..+4, the lots rule unchanged. Numbers in its [README](../risk-manager/README.md);
-- **Trend and sweep off on expiry days, deployed Sat 2026-12-26 18:10 IST** (Amar: "we will disable sweep and trend playbook on expiry keep 5ema for now", "Yes, deploy it"): risk-manager only (`j0QI9Mk6…`, rollback version 10). Replayed on 37 sessions 11-02..12-24, losses first: worst day −₹11,463 -> −₹9,828, drawdown −₹25,631 -> −₹17,461, losing days 16 -> 16, total +₹77,829 -> +₹70,239. First expiry day live Tue 2026-12-29. Runner section H4 checks it.
+- **Trend and sweep off on expiry days, deployed Sat 2026-12-26 18:10 IST** (Amar: "we will disable sweep and trend playbook on expiry keep 5ema for now", "Yes, deploy it"): risk-manager only (`j0QI9Mk6…`, rollback version 10). Replayed on 37 sessions 11-02..12-24, losses first: worst day −₹11,463 -> −₹9,828, drawdown −₹25,631 -> −₹17,461, losing days 16 -> 16, total +₹77,829 -> +₹70,239. First expiry day live Tue 2026-12-29. Runner section H4 checks it;
+- **Real Dhan orders for the 5 EMA, deployed Tue 2026-12-29 21:24 IST, switched on by Amar 22:27 IST** (Amar: "so 5 ema signal will trigger the real order no paper trading order", "no shadow mode make 5 ema live"): `order-manager` (`g09FWfcg…`, rollback version 7), the new `dhan-order-sender` and the table `order_master`, through the order server of 2026-12-28. Same rules and limits, 1 lot. Since 23:15 a buy is priced at the ask and a sale at the bid (Amar: "i dont want +2", "Use ask and bid"; `gY8SwsdD…`, rollback version 9). Since 2026-12-30 09:58 a buy that cannot be sent is given up at once, never tried again later (Amar 2026-12-30). 51 of 51 deliberate faults caught offline. **First real order Wed 2026-12-30 09:52 IST:** 25500 PE x65, limit = ask ₹133.45, filled ₹133.15; the first possible one is Wed 2026-12-30;
+- **The expiry-day gamma blast, deployed Tue 2026-12-29 22:30 IST** on paper, 1 lot: see [strategy-gamma-blast](#strategy-gamma-blast).
 
 ### Older entries, done
 

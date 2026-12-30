@@ -4,7 +4,7 @@
 
 This file records work Amar has agreed to but that is not built yet. For each piece it gives the decision (in Amar's words where they matter), what exists today, and what is still open. Discussed 2026-11-20. Numbers are measured and dated, and must be re-measured, not edited, when behaviour changes.
 
-Section 1 is built for every playbook: since P2b (2026-11-23) the risk manager owns both rules. Sections 2 and 3 were planned in detail on 2026-11-22; P1, P2a, P2b and P3 (the O1 limits) of that plan are live (2026-11-23), and paper trading on the 1 ITM option is live (deployed 2026-11-28; the first session, Mon 2026-11-30, validated ALL PASS). The Dhan order phases are parked (2026-11-28). See section 5.
+Section 1 is built for every playbook: since P2b (2026-11-23) the risk manager owns both rules. Sections 2 and 3 were planned in detail on 2026-11-22; P1, P2a, P2b and P3 (the O1 limits) of that plan are live (2026-11-23), and paper trading on the 1 ITM option is live (deployed 2026-11-28; the first session, Mon 2026-11-30, validated ALL PASS). Real Dhan orders (P5) were parked on 2026-11-28 and are live for the 5 EMA since 2026-12-29; Dhan's own kill switch (P6) is not built. See section 5.
 
 ---
 
@@ -124,9 +124,9 @@ Amar wants them as one component.
 
 Amar: open positions will come from trade management, "when we implement trade management then we will check from there".
 
-**This is a scope change.** This repo places no orders today. A playbook sends a Telegram signal and Amar trades it himself. Trade management means placing and tracking orders through Dhan, recording positions, and reconciling them with the broker. It needs its own plan, covering what a position is, the tables, error and retry handling, and the Dhan calls.
+**This was a scope change** (written 2026-11-20). This repo placed no orders then: a playbook sent a Telegram signal and Amar traded it himself. Trade management means placing and tracking orders through Dhan, recording positions, and reconciling them with the broker. It needs its own plan, covering what a position is, the tables, error and retry handling, and the Dhan calls.
 
-Since 2026-11-22 (see "Order" below), it starts as a **paper-mode position record**, planned together with the risk manager. Dhan orders come last.
+Since 2026-11-22 (see "Order" below), it starts as a **paper-mode position record**, planned together with the risk manager. Dhan orders come last. **Since 2026-12-29 they are live for the 5 EMA** (P5 in section 5); every other playbook stays on paper.
 
 ---
 
@@ -158,7 +158,7 @@ He chose B:
 3. **The risk manager runs on that record.** It applies no new trade after 15:00, out at 15:15, the limits, and the database kill-switch flag.
 4. **Last, each behind its own approval:** Dhan order placement, and Dhan's account kill switch. Both act on Amar's live account.
 
-This section records the order only. The plan was written the same day, and section 5 holds the decisions taken under it: where the risk manager runs, the data model, the lots, the limits, and the trend playbook's exit rule (backlog item 5). What an exit does once Dhan orders exist is still open; it belongs to P5 in section 5's build order.
+This section records the order only. The plan was written the same day, and section 5 holds the decisions taken under it: where the risk manager runs, the data model, the lots, the limits, and the trend playbook's exit rule (backlog item 5). What an exit does with a real Dhan order was settled with P5 (2026-12-29): the option is sold with a limit order that follows the price down until it is sold ([order-manager README](../order-manager/README.md#real-dhan-orders-for-the-5-ema)).
 
 ---
 
@@ -225,7 +225,7 @@ This section records the order only. The plan was written the same day, and sect
 
 ### Paper on the option (decided + deployed 2026-11-28)
 
-The P5 plan (Dhan orders) started on 2026-11-28 and stopped at the static-IP question: Amar, "no we are doing paper trading why do you want to place live order", then "Paper on the option". **Live orders are parked**; the earlier decisions below are kept.
+The P5 plan (Dhan orders) started on 2026-11-28 and stopped at the static-IP question: Amar, "no we are doing paper trading why do you want to place live order", then "Paper on the option". Live orders were parked until Amar resumed them on 2026-12-25; the earlier decisions below are kept.
 
 **Decided, Amar 2026-11-28:**
 - **The instrument:** "we need to take position in option not in future". **Buy only for now** ("selling we will do later"): a long buys the CE, a short buys the PE. Option selling is deferred, not dropped; it gets its own test.
@@ -250,7 +250,7 @@ The P5 plan (Dhan orders) started on 2026-11-28 and stopped at the static-IP que
 - **The fill vs the poller's stored price 13–16 s earlier:** ₹1.20–2.25 per unit.
 - **The time per order-manager step** (all on a new connection): option buy 6.99 / 6.89 s, option sell 3.96 / 3.82 s, a step with no option (WATCH ENDED) 3.47 s. Messages still reached the phone 132–135 s after the candle closed.
 - **risk-manager:** 76 decisions == the replay (75 exact, 1 alert / tick order). One Dhan quote was rate-limited (14:52:02) and the retry worked. The day's lowest option figure was ₹−470, far from ₹20,000.
-- **The option fill is Dhan's price when order-manager runs**, about 2 minutes after the candle close the index record uses, so the option result does not follow the index point for point: the sweep lost 11.2 index points (−₹2,184 on the index) but ₹−470 on the PE.
+- **The option fill is Dhan's price when order-manager runs**, about 2 minutes after the candle close (about 45 s since 2026-12-30 11:10) the index record uses, so the option result does not follow the index point for point: the sweep lost 11.2 index points (−₹2,184 on the index) but ₹−470 on the PE.
 
 **Not yet exercised:** T1 (either playbook), the kill switch.
 
@@ -373,7 +373,19 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 
 **Deployed Sat 2026-12-26 18:10 IST:** risk-manager `j0QI9Mk6…` only (rollback version 10 = `UkeBz+kS…`); no setting, migration or control row. Runner sections H2 and H4. First expiry day live Tue 2026-12-29.
 
-**Open: the playbook for expiry days only.** Agreed in principle by the words above. Its rules are Amar's and not given yet; nothing is designed. `order-manager` buys the next weekly on an expiry day, so trading the contract that expires that day would need a change there too.
+**The playbook for expiry days only is built since:** [strategy-gamma-blast](../strategy-gamma-blast/README.md), Amar's rules of 2026-12-29, on paper since that evening; first expiry day Tue 2027-01-05. `order-manager` takes the contract that expires that day from it by name.
+
+### Real Dhan orders for the 5 EMA (deployed 2026-12-29)
+
+**Decided, Amar:** resumed 2026-12-25; one small EC2 server used only as the fixed address, code and trading logic stay on Lambda
+(2026-12-28); "so 5 ema signal will trigger the real order no paper trading order", "no shadow mode make 5 ema live" (2026-12-29).
+
+**Built:** the order server (2026-12-28 21:18), `order_master`, the real-order path in `order-manager` (21:24) and
+`dhan-order-sender` (21:20). Amar switched it on at 22:27 IST. Since 23:15 a buy is priced at the ask and a sale at the bid (Amar: "Use ask and bid"). The rules and limits are the paper ones, 1 lot. The path is in
+[architecture.md](architecture.md#how-a-real-order-reaches-dhan), the switch, the checks and the known limits in the
+[order-manager README](../order-manager/README.md#real-dhan-orders-for-the-5-ema).
+
+**Proven Wed 2026-12-30:** the first real buy (09:52) and sale (09:57), both filled in seconds at the limit price or better.
 
 ### Build order
 
@@ -385,7 +397,8 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 | P2b | `risk-manager` (with `risk_control`), the context v4 `run` decision, trend exit mode with the decided rule, time / forced exits, REJECTED signals, every trade message through `order-manager` (the sweep's own 15:00 / 15:15 kept as the register's record) | **live 2026-11-23 17:22 IST**, deployed after the close; first session Wed 2026-11-25. Offline: whole-chain replay on 87 sessions = P0 (161 positions, 5,248.11 point-lots; O1 4,901.89), 29/29 mutations caught; the smoke on 11-23's final tick sent nothing. Deploy log + rollbacks in the [risk-manager README](../risk-manager/README.md) |
 | P3 | the O1 limits into `risk_control` | **in force 2026-11-23 18:42 IST** (Amar: "Approve P3, insert O1 now"): one row, no code change, no deploy; first session Wed 2026-11-25. Before it: the O1 chain re-run on the deployed code = 4,901.89 point-lots, 4 REFUSED (all trend: 10-27 max trades, 11-02 max open). After it: the live row through risk-manager's own rules offline, 14/14 |
 | Option paper | the paper 1 ITM option in `option_paper_position` (order-manager), the ₹20,000 option-rupee daily loss (risk-manager) | **deployed 2026-11-28 18:08 IST; live since Mon 2026-11-30** (first day ALL PASS: 2 option rows, ₹+8,482.73; buy step ~7 s). Offline tests ALL PASS (10/10 mutations); the 11 live positions of 11-25..11-27 = the measured 1 ITM, 11/11; the Neon temp-table test passed; switch-off == the previous code on 14 steps |
-| P5 / P6 | Dhan order placement / Dhan's kill switch | **parked 2026-11-28** (paper trading). Dhan's order APIs need a whitelisted static IP (SEBI rule), i.e. a VPC + NAT + Elastic IP for a Lambda — an architecture call, not pursued. Each its own plan + approval; **they act on the live account** |
+| **P5** | Dhan order placement, for the 5 EMA only | **deployed 2026-12-29 21:24 IST, on since 22:27 IST** (parked 2026-11-28 to 12-25). Dhan takes orders from one registered address, so one small EC2 server holds it (no NAT gateway). **It acts on the live account.** The trend, the sweep and the gamma blast stay on paper |
+| P6 | Dhan's kill switch | not built. Its own plan + approval; **it acts on the live account** |
 
 ### Measured at the P1 deploy, open to decide
 

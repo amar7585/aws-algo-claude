@@ -31,7 +31,7 @@ flowchart TD
         OM["<b>order-manager</b><br/><i>sync, one signal per call<br/>the only writer of position_master</i>"]
         SWEEP["<b>strategy-range-liquidity-sweep</b><br/><i>invoked on every 5-min tick<br/>since 2026-11-14</i>"]
         TREND["<b>strategy-trend-pullback</b><br/><i>invoked on day_trend up/down,<br/>and on ticks while it holds a position</i>"]
-        FIVE["<b>strategy-five-ema-short</b><br/><i>invoked on every 5-min tick<br/>since 2026-12-20, paper, 1 lot</i>"]
+        FIVE["<b>strategy-five-ema-short</b><br/><i>invoked on every 5-min tick<br/>since 2026-12-20, 1 lot<br/>real orders since 2026-12-29</i>"]
         GAMMA["<b>strategy-gamma-blast</b><br/><i>its own timer, every minute 13:59-15:19<br/>expiry day only, paper, 1 lot (2026-12-29)</i>"]
         REC["<b>pattern-recorder</b> v2.1, rules v2.4<br/><i>invoked on each 5-min tick<br/>live since 2026-11-09 16:04<br/>no Telegram since 2026-11-23</i>"] --> PEV[("pattern_events")]
         REC -->|"Event: each alert, once"| RM
@@ -48,9 +48,13 @@ flowchart TD
         FIVE -->|"sync: the entry, then its exit"| OM
         GAMMA -->|"sync: may I buy? must I get out?"| RM
         GAMMA -->|"sync: the buy, then the sale"| OM
-        OM --> POS[("position_master<br/><i>the paper position record</i>")]
+        OM --> POS[("position_master<br/><i>the position record, paper or real</i>")]
         OM --> OPT[("option_paper_position<br/><i>the paper 1 ITM option, since 2026-11-28</i>")]
-        DHANR{{"Dhan data reads<br/><i>option chain, quotes - no order</i>"}} -.-> OM
+        OM --> ORD[("order_master<br/><i>the real Dhan orders, since 2026-12-29</i>")]
+        OM -->|"sync: a real order,<br/>the 5 EMA only"| SENDER["<b>dhan-order-sender</b><br/><i>the only function that can<br/>place an order</i>"]
+        SENDER --> GW["<b>the order server</b><br/><i>EC2, the address registered at Dhan</i>"]
+        GW --> DHANO{{"Dhan orders"}}
+        DHANR{{"Dhan reads<br/><i>option chain, quotes;<br/>orders + positions of a real trade</i>"}} -.-> OM
         DHANR -.->|"one batched quote<br/>while an option is open"| RM
         POS -.today's positions.-> RM
         OPT -.today's option rows.-> RM
@@ -61,13 +65,16 @@ flowchart TD
         GAMMA --> LOG
     end
 
-    POLL["intraday-fno-poller<br/><i>its own cron, every 5 min<br/>09:36-15:31, 71x/day</i>"] --> PTBL[("fno_5m_snapshot<br/>fno_5m_leg")]
+    POLL["intraday-fno-poller<br/><i>its own cron, every 5 min<br/>5 s after the close, 71x/day</i>"] --> PTBL[("fno_5m_snapshot<br/>fno_5m_leg")]
     POLL -.->|"Event: last step, unset = off"| REC
 
     CANDLES -->|"Event: candles committed"| SENT
     SENT -->|"Event: the fno row + today's bars"| CLSF
     CLSF -->|"Event: fno + sentiment"| PD
 
+    AUTH -.->|"starts it, after the token"| GW
+    DAILY -.->|"15:45: stops it"| GW
+    SSM -.token.-> SENDER
     SSM -.token.-> DAILY
     SSM -.token.-> CANDLES
     SSM -.token.-> SENT
@@ -96,6 +103,8 @@ flowchart TD
     style PAL fill:#14532d,color:#fff
     style POS fill:#14532d,color:#fff
     style RC fill:#14532d,color:#fff
+    style ORD fill:#14532d,color:#fff
+    style SENDER fill:#1e3a8a,color:#fff
     style RM fill:#1e3a8a,color:#fff
     style OM fill:#1e3a8a,color:#fff
     style CLSF fill:#1e3a8a,color:#fff
@@ -110,22 +119,23 @@ Read in clock order, a weekday looks like this:
 | Time (IST) | What runs | Trigger | Writes |
 |---|---|---|---|
 | monthly | `instrument-master-loader` | cron | `instrument_master` |
-| 07:30 Mon, 15 min later each day to 08:30 Fri | `auth-dhan-broker` | cron | `/algo/dhan/token` |
+| 07:30 Mon, 15 min later each day to 08:30 Fri | `auth-dhan-broker` | cron | `/algo/dhan/token`; then starts the order server (since 2026-12-28) |
 | 09:35 | `daily-market-sentiment` | cron | `candle_daily`, `daily_market_sentiment`, Telegram (the morning brief, since 2026-11-22), `intraday_width_profile` (today's normal 5-min width per slot, since 2026-11-12) |
 | 09:45–15:30 every 15 min, + 15:35 | `intraday-data-loader` | **cron** | the three candle tables |
 | immediately after each of those 25 runs | `intraday-market-sentiment` | **invoke** | `intraday_fno_data`, `option_chain_snapshot` |
 | immediately after | `market-classifier` | **invoke** | `intraday_sentiments` |
 | immediately after | `pattern-detector` | **invoke** | no table (log only since 2026-11-09 16:04) |
-| 09:36–15:31 every 5 min (71 runs) | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
+| every 5 min, 09:36–15:31 (71 runs), 5 s after the close from 09:50 | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
 | as the poller's last step, every tick (v2.1, live since 2026-11-09 16:04) | `pattern-recorder` | **invoke** | `pattern_events`; then hands each alert and (since 2026-11-14) the tick on — to `risk-manager` since 2026-11-23. Its alerts went to Telegram too until 2026-11-23 23:33 |
 | on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only; since 2026-12-02 `max_lots`, the lots the daily-loss room covers; since 2026-12-26 no run for the trend and the sweep on an expiry day) |
 | on each v2.1 alert, once — and on every tick (since 2026-11-14); from `risk-manager` since 2026-11-23 | `strategy-manager` | **invoke** | nothing |
 | then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23); not on an expiry day (since 2026-12-26) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14); not on an expiry day (since 2026-12-26) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
-| on every tick, via `TICK_PLAYBOOKS` (since 2026-12-20) | `strategy-five-ema-short` | **invoke** | nothing itself: its entry and its exit go to `order-manager` (paper, 1 lot) |
+| on every tick, via `TICK_PLAYBOOKS` (since 2026-12-20) | `strategy-five-ema-short` | **invoke** | nothing itself: its entry and its exit go to `order-manager` (1 lot; real Dhan orders since 2026-12-29 22:27 IST) |
 | every minute 13:59 to 15:19, Mon to Fri (since 2026-12-29); trades only on an expiry day | `strategy-gamma-blast` | EventBridge, its own three schedules | `option_1m`; its buy and its sale go to `order-manager` (paper, 1 lot) |
-| on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once) |
-| 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it reads, writes nothing |
+| on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once); for a real trade `order_master` (since 2026-12-29) |
+| on each real order `order-manager` places, changes or cancels (since 2026-12-29) | `dhan-order-sender` | **synchronous invoke** | nothing: it sends the order through the order server and answers what Dhan said |
+| 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it writes nothing; since 2026-12-28 it also stops the order server |
 | on failure only | `error-notifier` | log subscription | Telegram |
 
 **Eleven schedules drive this flow, and three of them drive the same intraday
@@ -160,13 +170,14 @@ function finishing is never a claim that the next stage succeeded —
 detector finishing does not mean any playbook did. Each function has its own log
 group and `error-notifier` reports from all of them.
 
-**The strategy plane writes two tables, and neither steers it.** `pattern-recorder`
+**The strategy plane keeps two records that never steer it.** `pattern-recorder`
 writes `pattern_events`; since 2026-11-14 the sweep writes its alert register to
 `playbook_alerts`, a record nothing reads back. The regime lives on
 `intraday_sentiments`; from there it travels in the invocation payload and the
 playbook records it in its own log beside whatever it found, so the decision is
 recoverable from the consumer rather than duplicated into a table by the
-producer.
+producer. The trades are different: `order-manager`'s `position_master`,
+`option_paper_position` and `order_master` are read back on every tick or step.
 
 ## Instrument master refresh — monthly
 
@@ -493,7 +504,7 @@ flowchart TD
     TICKINV --> FIVE["strategy-five-ema-short (since 2026-12-20)<br/><i>the previous day's candles warm the 5 EMA up</i>"]
     FIVE --> FHOLD{"holds its short?"}
     FHOLD -->|"yes: SL, target 1:2<br/>or the forced exit"| OMX
-    FHOLD -->|"no: the newest candle breaks the low of a setup<br/>above the 5 EMA, near 15-min high/low, PDH or PDL"| FENT{{"ENTRY through order-manager<br/><i>1 lot, SL = the setup's high, target 1:2,<br/>REJECTED outside entry_exit</i>"}}
+    FHOLD -->|"no: the newest candle breaks the low of a setup<br/>above the 5 EMA, near 15-min high/low, PDH or PDL"| FENT{{"ENTRY through order-manager<br/><i>1 lot, SL = the setup's high, target 1:2,<br/>REJECTED outside entry_exit;<br/>a real Dhan order since 2026-12-29</i>"}}
     FHOLD -->|"no setup"| FDOWN(["stand down, naming the reason"])
 
     TICKINV --> SWEEP["strategy-range-liquidity-sweep<br/><b>asserts context_version</b>"]
@@ -625,6 +636,19 @@ the index's session VWAP on the side, and further that way than three candles ea
 short runs as usual. One of the two that already holds a trade would still follow it, exit only. A missing expiry date raises,
 and no playbook runs on that tick.
 
+**Since 2026-12-29 22:27 IST, a new 5 EMA trade is a real Dhan order, not a paper one** (`LIVE_PLAYBOOK` on `order-manager`,
+switched on by Amar). The rules and limits are the same. `order-manager` stores the order, then sends it through
+`dhan-order-sender` and the order server:
+- **The buy:** a limit order at the best seller's price (the ask). Not filled in 10 seconds: cancelled, no trade, and the message says so.
+  One try only: a buy that cannot be sent is given up, not tried again later at another price.
+- **The sale:** a limit order at the best buyer's price (the bid), read again every 3 seconds and followed down until it is sold,
+  never more than Dhan says is held.
+- **The record** holds Dhan's average price. The trend, the sweep and the gamma blast stay on paper.
+
+The first real trade was Wed 2026-12-30: bought 09:52 at ₹133.15, sold 09:57 at ₹138.50 (the SL). Details:
+[order-manager](../order-manager/README.md#real-dhan-orders-for-the-5-ema),
+[the path](architecture.md#how-a-real-order-reaches-dhan).
+
 **The manager runs only on a v2.1 alert** (since 2026-11-09 16:04). On each
 5-minute poller tick, `pattern-recorder` re-derives the session's pattern events.
 An event that is new on this tick, sits at a key level (PDH, PDL, or the opening
@@ -684,8 +708,11 @@ flowchart LR
     F12["order-manager"] --> LG12[/"log group"/]
     F13["risk-manager"] --> LG13[/"log group"/]
     F14["strategy-five-ema-short"] --> LG14[/"log group"/]
+    F15["intraday-fno-poller"] --> LG15[/"log group"/]
+    F16["strategy-gamma-blast"] --> LG16[/"log group"/]
+    F17["dhan-order-sender"] --> LG17[/"log group"/]
 
-    LG1 & LG2 & LG3 & LG4 & LG5 & LG6 & LG7 & LG8 & LG9 & LG10 & LG11 & LG12 & LG13 & LG14 -->|"subscription filter<br/>?ERROR ?Traceback<br/>?Task timed out<br/>?Unable to import"| EN["error-notifier"]
+    LG1 & LG2 & LG3 & LG4 & LG5 & LG6 & LG7 & LG8 & LG9 & LG10 & LG11 & LG12 & LG13 & LG14 & LG15 & LG16 & LG17 -->|"subscription filter<br/>?ERROR ?Traceback<br/>?Task timed out<br/>?Unable to import"| EN["error-notifier"]
     EN --> TG(["Telegram"])
     EN -.->|"never subscribe<br/>its own log group"| EN
 
@@ -707,10 +734,11 @@ the playbooks — is invoked asynchronously, so nothing upstream fails when they
 do: `intraday-market-sentiment` returning success says only that its row was
 written and the invoke was accepted. Their own log groups are the only place
 their failures appear. An unsubscribed `market-classifier` would stop the whole
-chain below it and no alarm would fire anywhere. (All nine groups, including the
-two new functions', are subscribed. `strategy-trend-pullback`'s has been since it
+chain below it and no alarm would fire anywhere. (All 17 groups in the diagram are
+subscribed, checked 2026-12-29. `strategy-trend-pullback`'s has been since it
 was created, 2026-11-09 22:33; `order-manager`'s since 2026-11-22 and `risk-manager`'s
-since 2026-11-23, each from its creation; `strategy-five-ema-short`'s since 2026-12-20, right after its first test.) A failed `order-manager` call raises in
+since 2026-11-23, each from its creation; `strategy-five-ema-short`'s since 2026-12-20, right after its first test;
+`strategy-gamma-blast`'s and `dhan-order-sender`'s since 2026-12-29.) A failed `order-manager` call raises in
 its caller too: the calls are synchronous, so the playbook's run fails, Lambda
 retries it, and the retry catches up the record without a second message. Since 2026-11-28 a
 Dhan failure in the option paper (an HTTP error, a missing strike or price, an expired token) raises
@@ -749,6 +777,10 @@ exactly the same way as a quiet market.
 | The manager's payload shape changes | `context_version` assertion in each strategy (now v3, since 2026-11-19) | raise — never a gate passing on a vanished input |
 | A strategy fails after dispatch | its own log group → `error-notifier` | reported from there; the manager cannot see it and does not claim to |
 | The daily read is missing or stale | `stale` flag from `created_at`, set where the row is read | logged by both the reader and the router; the sweep playbook stands down on its own gate, the trend playbook raises (no PDH/PDL to place) |
+| The order server does not start | `auth-dhan-broker` waits until EC2 says it is running | raise, after the token and the schedules are in place — the phone gets it before the session |
+| A real buy is not filled in 10 s | Dhan's order status | cancelled and confirmed, no trade, message `NOT BOUGHT` with the reason |
+| Dhan's answer to a real order is lost | no usable answer | Dhan's order book is asked for the order's own id; the order is never sent a second time |
+| A real sale is not done | Dhan's order status and positions | phone alert `REAL POSITION NOT SOLD`; retried twice within 3 minutes, then on every 5-min tick |
 | Token JWT has no `exp` claim | claim check before write | raise — nothing stored |
 | Dhan token expired | `expires_at` check before any call | raise — never call with a dead token |
 | `security_id` matches 0 or 2+ rows | exactly-one check in `resolve_instrument` | raise — no silent wrong instrument |

@@ -149,7 +149,8 @@ every 5 min:  intraday-fno-poller ─(writes its 5-min row, then)─Event─► 
 every 15 min: loader → sentiment → market-classifier (day_trend) → pattern-detector (v1, log only)
 ```
 
-**Timing.** The poller's row lands 99 s after a candle closes (p50; max 107 s over 663
+**Timing since 2026-12-30 11:10 IST:** the poller starts 5 s after a close, and this run ended 36 s after it on the first tick
+([why, and what changes](../intraday-fno-poller/README.md#5-seconds-after-the-close)). Until then: the poller's row landed 99 s after a candle closed (p50; max 107 s over 663
 ticks, 10-27..11-09), and this run takes a few seconds more. So an alert reaches the
 manager about **2 minutes after its candle closes**, against a median of 6 minutes on the
 15-min chain.

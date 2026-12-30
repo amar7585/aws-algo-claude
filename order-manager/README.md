@@ -9,7 +9,7 @@
 - the step updates the one position row in `algo.position_master`;
 - the step's phone message goes to Telegram ([phone.py](phone.py) writes it, live since 2026-12-23 10:53 IST; before that the caller's text went out).
 
-**Real Dhan orders (built and deployed 2026-12-29):** for the 5 EMA only, when `LIVE_PLAYBOOK` names it ([below](#real-dhan-orders-for-the-5-ema--deployed-tue-2026-12-29-2124-ist)). The trend and the sweep stay on paper.
+**Real Dhan orders (built and deployed 2026-12-29):** for the 5 EMA only, when `LIVE_PLAYBOOK` names it ([below](#real-dhan-orders-for-the-5-ema)). The trend and the sweep stay on paper.
 
 This follows `trading-algo` (`managers/execution_router.py`):
 - the strategy returns a signal;
@@ -27,9 +27,11 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only); for a real trade also Dhan's orders and positions |
 | Writes | `algo.position_master`, since 2026-11-28 `algo.option_paper_position` and, since 2026-12-29, `algo.order_master` (migrations [table](../migrations/2026-12-29-order-master.sql), [real orders](../migrations/2026-12-29-live-orders.sql); real orders only) — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
-| Status | **running.** The named contract for [strategy-gamma-blast](../strategy-gamma-blast/README.md) `oRcw9r7L…` since 2026-12-29 21:31 IST (rollback version 8 = `g09FWfcg…`, the real-order build). Real orders for the 5 EMA `g09FWfcg…` since 2026-12-29 21:24 IST, deployed with `LIVE_PLAYBOOK` unset, **switched on by Amar 22:27 IST** (rollback version 7 = `0Sj+Rgo5…`). Shadow orders `3Jqy5biw…` 20:10 to 21:24 that evening, no trade ran on it. SL MOVED with booked / open lots `0Sj+Rgo5…` since 2026-12-24 11:43:10 IST (rollback version 6). The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+| Status | **running.** The buy limit follows the 5-second start `kEqeZPOM…` since 2026-12-30 11:08 IST (rollback version 11 = `BrC4t9qo…`). A real buy gets one try only `BrC4t9qo…` 2026-12-30 09:58 IST (rollback version 10 = `gY8SwsdD…`). Real orders at the ask / the bid `gY8SwsdD…` 2026-12-29 23:15 IST (rollback version 9 = `oRcw9r7L…`, last price ± ₹2). The named contract for [strategy-gamma-blast](../strategy-gamma-blast/README.md) `oRcw9r7L…` 2026-12-29 21:31 IST (rollback version 8 = `g09FWfcg…`, the real-order build). Real orders for the 5 EMA `g09FWfcg…` since 2026-12-29 21:24 IST, deployed with `LIVE_PLAYBOOK` unset, **switched on by Amar 22:27 IST** (rollback version 7 = `0Sj+Rgo5…`). Shadow orders `3Jqy5biw…` 20:10 to 21:24 that evening, no trade ran on it. SL MOVED with booked / open lots `0Sj+Rgo5…` since 2026-12-24 11:43:10 IST (rollback version 6). The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
 
-## Real Dhan orders for the 5 EMA — DEPLOYED Tue 2026-12-29 21:24 IST (CodeSha256 `g09FWfcg…`)
+## Real Dhan orders for the 5 EMA
+
+**DEPLOYED Tue 2026-12-29 21:24 IST** (CodeSha256 `g09FWfcg…`), **switched on by Amar 22:27 IST.**
 
 Amar, 2026-12-29: "so 5 ema signal will trigger the real order no paper trading order", "no shadow mode make 5 ema live",
 "do all the steps". Path: this function → [dhan-order-sender](../dhan-order-sender/README.md) → the fixed-address server → Dhan.
@@ -49,12 +51,32 @@ aws lambda update-function-configuration --region ap-south-1 --function-name ord
 - The rules and limits are the paper ones: 1 lot, 3 trades a day, no entry after 15:00, out at 15:15, ₹20,000 daily loss.
   That loss limit counts all playbooks together, paper and real.
 
-**The buy** ([live.py](live.py)): LIMIT at the last price + ₹2, INTRADAY, 1 lot at most. The order row is stored and committed
+**The buy** ([live.py](live.py)): LIMIT at the best seller's price (the ask, from the same option-chain reply that gives the contract), INTRADAY, 1 lot at most. The order row is stored and committed
 **before** the order is sent. Not filled in 10 s: cancelled, confirmed, no trade, message "NOT BOUGHT" with the reason.
 
-**The sale:** Dhan's own position is read first, so never more than is held is sold. LIMIT at the last price − ₹2, lowered every
-3 s until it is sold. Not sold in the run: cancelled, phone alert "REAL POSITION NOT SOLD", and the step is retried (twice within
+**The sale:** Dhan's own position is read first, so never more than is held is sold. LIMIT at the best buyer's price (the bid, from
+Dhan's full quote, `/v2/marketfeed/quote`). Not sold in 3 s: the bid is read again and the price follows it down, until it is sold. Not sold in the run: cancelled, phone alert "REAL POSITION NOT SOLD", and the step is retried (twice within
 3 minutes, then at each 5-minute tick). Sold by hand or by Dhan: stored at that sale's price, nothing is sent.
+
+**The price, Amar 2026-12-29:** "i dont want +2 because we are unnessesary giving up 2 points total 4", then "Use ask and bid". Until 23:15 that
+day it was the last price ± ₹2; no real order went out with it.
+- Nothing is added to the ask or taken from the bid. The order fills at that price or better, or it waits.
+- If the seller moves up before a buy arrives, the buy waits 10 s and is cancelled: no trade. No seller at all: nothing is sent, no trade.
+- In a fast fall a sale can run behind the bid for some seconds. No buyer at all: it waits at the last price until there is a bid.
+- `order_master` keeps the bid, the ask and the last price of that moment on every order, to compare with the fill.
+- Checked: ask and bid equal in the option chain and the full quote on the real account (after the close); `test_live.py` ALL PASS, 45 of 45
+  faults caught; the 22 paper steps identical; two dry runs after the deploy (6.4 s cold, 4.9 s warm).
+
+**One try for a buy, Amar 2026-12-30:** "why 3 min waiting if order is not executed in a min then market already moved from our entry right?"
+A buy that cannot be sent on the first try is given up: no token, no answer from Dhan's option chain, no seller. The trade is stored as
+REFUSED, the phone says NOT BOUGHT with the reason, and the log has an ERROR. Until 2026-12-30 09:58 the step was retried 1 and about 3 minutes
+later and could have bought at that moment's price; it never happened. Sales keep trying, as before.
+- If even the refusal cannot be stored, the run fails and the retry stores it. The age of the signal tells a first try from
+  a retry, and **it follows the 5-minute timer** ([5 seconds after the close](../intraday-fno-poller/README.md#5-seconds-after-the-close)): a buy
+  gets here 30-45 s after the close, a retry 60 s later, so `BUY_MAX_AGE_SECONDS` = 80. For the closes up to 09:45, whose runs start a minute later,
+  it is 165. Both are my numbers from the measured times, not Amar's.
+- Two runs of one signal at the same moment: a lock on the trade (`db.lock_trade`) lets only one of them buy or give up.
+- Checked: `test_live.py` ALL PASS, 53 of 53 faults caught; the 22 paper steps identical; the lock on the real database, rolled back.
 
 **No double order:**
 - the correlation id is fixed per trade and step (`5ES-<entry epoch>-EN-1`), and an order is sent once, never re-sent;
@@ -73,9 +95,10 @@ Messages say `REAL 5 EMA SHORT` and `BOUGHT`. A failed message never undoes a re
 - on the live database in a transaction that was undone: the statements, and the table refusing a double buy / sale;
 - after the deploy: two dry runs (6.3 s cold, 1.7 s warm), the reads on the real account, and Dhan's address check through the
   server: **orders allowed**. The switch-on command was tried on a throwaway copy.
-- **Not proven yet: a real order.** The first live 5 EMA trade is the first order Dhan gets from this system.
+- **The first real trade, Wed 2026-12-30** (25500 PE of 5 January, 1 lot): bought 09:52 with the limit at the ask ₹133.45, filled at ₹133.15;
+  sold 09:57 on the SL with the limit at the bid ₹138.00, filled at ₹138.50. ₹+347.75 before charges, one attempt each way.
 
-**Known limits:** no stop order rests at Dhan; exits are decided at the 5-minute close and sent about 2 minutes later, as on paper.
+**Known limits:** no stop order rests at Dhan; exits are decided at the 5-minute close and sent about 45 seconds later (2 minutes until 2026-12-30), as on paper.
 If AWS, Dhan or the server fails while a trade is open, it must be sold in the Dhan app. The evening brief still heads its list
 "TRADES (paper)", also for a real trade (`daily-market-sentiment/evening.py`, not changed).
 

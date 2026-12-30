@@ -4,9 +4,9 @@ A real Dhan order, as data - PURE (Amar 2026-12-29: "no shadow mode make 5 ema l
     side, units       1 lot in, everything open out - the same step, units and contract as the paper trade had
     type              LIMIT, INTRADAY, valid for the DAY. Dhan turns a MARKET order into a limit order with its own
                       protection price, which can stay pending too; with our own limit the worst price is known
-    price             last price + Rs 2 on a buy, - Rs 2 on a sale (lower each time a sale waits), on the 0.05 step,
-                      rounded towards a fill. Measured 2026-12-29 on 5,536 stored 1 ITM quotes since 11-01: bid/ask
-                      gap median 0.35, max 0.80
+    price             the best seller's price (ask) on a buy, the best buyer's price (bid) on a sale, nothing added (Amar
+                      2026-12-29: "i dont want +2 ...", "Use ask and bid"). No seller: no buy. No buyer: a sale waits at the
+                      last price. Measured that day on 5,536 stored 1 ITM quotes since 11-01: bid/ask gap median 0.35, max 0.80
     correlation id    5ES-<entry candle>-<step code>-<attempt>: how a lost answer is found again in Dhan's order book.
                       Dhan's rule: at most 30 of a-z A-Z 0-9 - _
 """
@@ -14,7 +14,7 @@ A real Dhan order, as data - PURE (Amar 2026-12-29: "no shadow mode make 5 ema l
 import decimal
 import re
 
-from config import ORDER_PRICE_BUFFER, ORDER_TICK, ORDER_TYPE, ORDER_VALIDITY, PRODUCT_TYPE
+from config import ORDER_TICK, ORDER_TYPE, ORDER_VALIDITY, PRODUCT_TYPE
 
 LIVE = "LIVE"
 BUY, SELL = "BUY", "SELL"
@@ -44,16 +44,16 @@ def correlation_id(playbook, entry_ts, kind, attempt=1):
     return cid
 
 
-def limit_price(side, last, buffer=ORDER_PRICE_BUFFER, tick=ORDER_TICK):
-    """The worst price accepted: above the last price on a buy, below it on a sale, never under one step."""
-    last, buffer, tick = D(last), D(buffer), D(tick)
-    if last <= 0:
-        raise ValueError(f"no order price from a last price of {last}")
-    if side == BUY:
-        return ((last + buffer) / tick).to_integral_value(decimal.ROUND_CEILING) * tick
-    if side == SELL:
-        return max(((last - buffer) / tick).to_integral_value(decimal.ROUND_FLOOR) * tick, tick)
-    raise ValueError(f"side must be BUY or SELL, got {side!r}")
+def limit_price(side, last, bid, ask, tick=ORDER_TICK):
+    """A buy's price is the ask, a sale's the bid (without a buyer: the last price, and the sale waits), on the exchange's step,
+    rounded towards a fill. A buy without a seller RAISES: there is nothing to buy."""
+    if side not in (BUY, SELL):
+        raise ValueError(f"side must be BUY or SELL, got {side!r}")
+    price = ask if side == BUY else (bid or last)
+    if not price or D(price) <= 0:
+        raise ValueError("no seller of this contract right now - no ask price" if side == BUY else f"no price to sell at ({price})")
+    tick = D(tick)
+    return max((D(price) / tick).to_integral_value(decimal.ROUND_CEILING if side == BUY else decimal.ROUND_FLOOR) * tick, tick)
 
 
 def best_prices(chain, strike, typ):
@@ -72,7 +72,7 @@ def build(sig, side, units, contract, last, detail, now, lease_until, position_i
     if units <= 0:
         raise ValueError(f"an order needs units, got {units}")
     cid = correlation_id(sig["playbook"], sig["entry_ts"], sig["kind"], attempt)
-    price = limit_price(side, last)
+    price = limit_price(side, last, bid, ask)
     request = {"correlationId": cid, "transactionType": side, "exchangeSegment": contract["exchange_segment"],
                "productType": PRODUCT_TYPE, "orderType": ORDER_TYPE, "validity": ORDER_VALIDITY,
                "securityId": str(contract["option_security_id"]), "quantity": units, "disclosedQuantity": 0,
@@ -83,5 +83,6 @@ def build(sig, side, units, contract, last, detail, now, lease_until, position_i
             "attempt": int(attempt), "side": side, "option_security_id": str(contract["option_security_id"]),
             "exchange_segment": contract["exchange_segment"], "trading_symbol": contract["trading_symbol"],
             "product_type": PRODUCT_TYPE, "order_type": ORDER_TYPE, "validity": ORDER_VALIDITY, "quantity": units,
-            "limit_price": price, "last_price": last, "bid": bid, "ask": ask, "request": request, "detail": detail,
+            "limit_price": price, "last_price": last, "bid": None if bid is None else D(bid),
+            "ask": None if ask is None else D(ask), "request": request, "detail": detail,
             "status": SENDING, "lease_until": int(lease_until), "created_at": int(now), "updated_at": int(now)}

@@ -4,10 +4,11 @@ and deploy both functions with live"). handler.py sends a step here when its tra
 names it, and every later step of a position stored as LIVE - also after the switch is turned off, so a real position is always
 sold for real. There is no paper fill beside it: the record holds Dhan's own price.
 
-    BUY    contract and last price from the option chain -> the order row is COMMITTED -> sent -> polled. Not filled in
-           BUY_WAIT_SECONDS: cancelled, and nothing is bought (a REFUSED position, one message)
+    BUY    contract and ask from the option chain -> the order row is COMMITTED -> sent at the ask -> polled. Not filled in
+           BUY_WAIT_SECONDS: cancelled, and nothing is bought (a REFUSED position, one message). ONE TRY ONLY (Amar 2026-12-30):
+           a buy that cannot be sent - no answer from Dhan, no seller - is given up the same way. No retry buys it later
     SALE   Dhan's own position is read first (never sell more than is held; sold by hand already = recorded, nothing sent) ->
-           the order row is COMMITTED -> sent -> polled, the price lowered every SALE_WAIT_SECONDS until it is sold. Out of
+           the order row is COMMITTED -> sent at the bid -> polled, following the bid down every SALE_WAIT_SECONDS. Out of
            time: cancelled (so a sale by hand cannot sell it twice), a "NOT SOLD" alert, and the run FAILS - the caller's
            retry a minute later, and every 5-min tick after that, tries again
 
@@ -31,13 +32,14 @@ import option as opt
 import order
 import phone
 import positions as pos
-from config import (BUY_WAIT_SECONDS, CANCEL_WAIT_SECONDS, LEASE_SECONDS, LIVE_MAX_LOTS, ORDER_PRICE_BUFFER, POLL_SECONDS,
-                    SALE_RESERVE_SECONDS, SALE_WAIT_SECONDS)
+from config import (BUY_MAX_AGE_FIRST_RUNS_SECONDS, BUY_MAX_AGE_SECONDS, BUY_WAIT_SECONDS, CANCEL_WAIT_SECONDS,
+                    FIRST_RUNS_LAST_CLOSE, LEASE_SECONDS, LIVE_MAX_LOTS, POLL_SECONDS, SALE_RESERVE_SECONDS, SALE_WAIT_SECONDS)
 
 logger = logging.getLogger()
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 STEPS = (pos.ENTRY, pos.STOP, pos.TARGET, pos.TIME_EXIT, pos.DAILY_LOSS_EXIT, pos.KILL_SWITCH_EXIT)
 BUY_FROM, BUY_UNTIL = datetime.time(9, 15), datetime.time(15, 15)
+CANDLE_SECONDS = 300
 
 
 class Busy(RuntimeError):
@@ -49,8 +51,8 @@ class Trade:
 
     def __init__(self, conn, sig, send, dhan, broker, deadline, plan, fill, message, answer,
                  clock=time.monotonic, sleep=time.sleep, wall=time.time):
-        self.conn, self.sig, self.send, self.broker, self.deadline = conn, dict(sig, real=True), send, broker, deadline
-        self._dhan_factory, self._dhan, self._odd = dhan, None, set()
+        self.conn, self.sig, self.send, self.deadline = conn, dict(sig, real=True), send, deadline
+        self._dhan_factory, self._dhan, self._broker_factory, self._broker, self._odd = dhan, None, broker, None, set()
         self.plan, self.fill, self.message, self.answer = plan, fill, message, answer
         self.clock, self.sleep, self.wall = clock, sleep, wall
 
@@ -62,6 +64,12 @@ class Trade:
         """The price client - one for the whole step, so its pacing holds."""
         self._dhan = self._dhan or self._dhan_factory()
         return self._dhan
+
+    @property
+    def broker(self):
+        """The order client - made on first use, so that a buy without a token is given up like any other."""
+        self._broker = self._broker or self._broker_factory()
+        return self._broker
 
     def left(self):
         return self.deadline - self.clock()
@@ -103,8 +111,8 @@ class Trade:
 
     def place(self, o):
         """Send it once. Afterwards the row has Dhan's order number, or is finished. RAISES when Dhan cannot say."""
-        logger.info("real order %s: %s %s x%s LIMIT %s (last %s) - sending", o["correlation_id"], o["side"], o["trading_symbol"],
-                    o["quantity"], o["limit_price"], o["last_price"])
+        logger.info("real order %s: %s %s x%s LIMIT %s (bid %s, ask %s, last %s) - sending", o["correlation_id"], o["side"], o["trading_symbol"],
+                    o["quantity"], o["limit_price"], o["bid"], o["ask"], o["last_price"])
         self.save(o, sent_at=self.now())
         a = self.broker.place(o["request"])
         if a["outcome"] == "accepted":
@@ -214,7 +222,15 @@ class Trade:
         o = next((x for x in orders if x["side"] == order.BUY), None)
         new = o is None
         if new:
-            o = self.new_buy()              # a failure up to here sent nothing: the run fails and the retry starts over
+            lot_size, lot_from = self.may_buy()
+            try:
+                o = self.new_buy(lot_size, lot_from)
+            except Busy:
+                raise
+            except Exception as exc:  # noqa: BLE001 - nothing was sent, and nothing will be: one try only
+                logger.error("real buy of %s, entry %s: not sent, and not tried again", sig["playbook"], sig["entry_ts"], exc_info=True)
+                self.conn.rollback()
+                return self.give_up(f"no order was sent: {exc}", lot_size)
         try:
             if new:
                 self.place(o)
@@ -233,20 +249,38 @@ class Trade:
             return self.record(o)
         return self.record_no_buy(o)
 
-    def new_buy(self):
+    def may_buy(self):
+        """What no buy may break; it RAISES. Returns the lot size and where it comes from."""
         sig, now = self.sig, self.now()
         t = datetime.datetime.fromtimestamp(now, IST).time()
         if pos.session_of(now) != int(sig["session_start"]) or not BUY_FROM <= t < BUY_UNTIL:
             raise RuntimeError(f"no real buy outside the signal's own session (now {t:%H:%M}, entry candle {sig['entry_ts']})")
         if int(sig["lots"]) > LIVE_MAX_LOTS:
             raise RuntimeError(f"a real buy of {sig['lots']} lots - the most is {LIVE_MAX_LOTS}")
-        lot_size, lot_from = self.read(db.near_month_lot_size, sig["instrument"]["trading_symbol"], sig["session_start"])
+        return self.read(db.near_month_lot_size, sig["instrument"]["trading_symbol"], sig["session_start"])
+
+    def new_buy(self, lot_size, lot_from):
+        """The stored order row, ready to be sent. Any failure in here = nothing was sent."""
+        sig = self.sig
+        close = int(sig["candle_ts"]) + CANDLE_SECONDS
+        age = self.now() - close
+        first_runs = datetime.datetime.fromtimestamp(close, IST).time() <= FIRST_RUNS_LAST_CLOSE
+        if age > (BUY_MAX_AGE_FIRST_RUNS_SECONDS if first_runs else BUY_MAX_AGE_SECONDS):
+            raise RuntimeError(f"the first try did not get through, and {age // 60} min {age % 60} s after the close is too late to buy")
+        self.broker                         # its token, before the price is read
         p = self.plan(sig, None, None, lot_size, self.prices())
         bid, ask = order.best_prices(p["chain"], p["contract"]["strike"], p["option_type"])
         detail = {"contract": p["contract"], "option_type": p["option_type"], "lot_size": int(lot_size), "lot_size_from": lot_from}
         now = self.now()
-        return self.new_order(order.build(sig, order.BUY, p["units"], p["contract"], p["price"], detail, now, now + LEASE_SECONDS,
-                                          bid=bid, ask=ask))
+        row = order.build(sig, order.BUY, p["units"], p["contract"], p["price"], detail, now, now + LEASE_SECONDS, bid=bid, ask=ask)
+        self.lock_trade()
+        if db.lock_position(self.conn.cursor(), pos.key(sig)) is not None:
+            self.conn.rollback()
+            raise Busy(f"another run already settled {pos.key(sig)} - this one buys nothing")
+        return self.new_order(row)          # its commit ends the lock
+
+    def lock_trade(self):
+        db.lock_trade(self.conn.cursor(), self.sig["playbook"], self.sig["entry_ts"], pos.position_type(self.sig))
 
     # ---- the sale ---------------------------------------------------------------------------------------------------
     def sell(self, row):
@@ -285,7 +319,7 @@ class Trade:
         o = next((x for x in sales if x["done_at"] is None), None)
         if o is not None:
             self.take_over(o)
-        refusals, cut, mine = 0, 1, None    # mine = the order this run placed itself
+        refusals, mine = 0, None            # mine = the order this run placed itself
         while o is None or o["status"] != order.TRADED:
             if o is None or o["done_at"] is not None:           # no order is working: a new one, if Dhan still shows the units
                 if o is not None and o is mine:
@@ -297,12 +331,12 @@ class Trade:
                     return self.record_outside(sid, segment, held, bought, orders)
                 if held < units:
                     raise RuntimeError(f"Dhan shows {held} units of this contract, the trade has {units}")
-                last, now = self.quote(segment, sid), self.now()
+                q, now = self.quote(segment, sid), self.now()
                 contract = {k: opt_row[k] for k in ("option_security_id", "exchange_segment", "strike", "trading_symbol", "expiry_ts")}
                 contract["strike"] = float(contract["strike"])
                 detail = {"contract": contract, "option_type": opt_row["option_type"], "lot_size": int(row["lot_size"])}
-                o, cut = self.new_order(order.build(sig, order.SELL, units, contract, last, detail, now, now + LEASE_SECONDS, pid,
-                                                    attempt=len(sales) + 1)), 1
+                o = self.new_order(order.build(sig, order.SELL, units, contract, q["last"], detail, now, now + LEASE_SECONDS, pid,
+                                               bid=q["bid"], ask=q["ask"], attempt=len(sales) + 1))
                 mine = o
                 sales.append(o)
                 self.place(o)
@@ -317,20 +351,22 @@ class Trade:
                 if st != order.TRADED:
                     raise RuntimeError(f"not sold in time down to ₹{o['limit_price']} - the order is cancelled")
                 continue
-            cut += 1
-            self.lower(o, segment, sid, cut)
+            self.follow(o, segment, sid)
         return self.record(o)
 
     def quote(self, segment, sid, **kw):
-        return self.prices().last_prices(segment, [sid], **kw)[sid]
+        """{"last", "bid", "ask"} of the contract now."""
+        return self.prices().best_prices(segment, sid, **kw)
 
-    def lower(self, o, segment, sid, cut):
-        """The sale is still waiting: the last price again, `cut` times the buffer below it, and never higher than before."""
+    def follow(self, o, segment, sid):
+        """The sale is still waiting, so the buyers have moved down: its price becomes the bid of now. Never a higher price: a
+        bid at or above the order's price fills it as it stands."""
         try:
-            price = order.limit_price(order.SELL, self.quote(segment, sid, retries=1), order.D(ORDER_PRICE_BUFFER) * cut)
-        except Exception as exc:  # noqa: BLE001 - no fresh price: step down from the order's own
-            logger.warning("no fresh price for %s: %s", o["correlation_id"], exc)
-            price = order.limit_price(order.SELL, o["limit_price"])
+            q = self.quote(segment, sid, retries=1)
+        except Exception as exc:  # noqa: BLE001 - the order stays where it is; the next look follows
+            logger.warning("no fresh bid for %s: %s", o["correlation_id"], exc)
+            return
+        price = order.limit_price(order.SELL, q["last"], q["bid"], q["ask"])
         if price >= order.D(o["limit_price"]):
             return
         a = self.broker.modify(o["broker_order_id"], o["quantity"], price)
@@ -371,7 +407,7 @@ class Trade:
         sale = self.broker.last_sale(sid, since)
         if sale is None and held is None:
             raise RuntimeError("Dhan lists no position in this contract and no sale of it")
-        price = sale["price"] if sale else self.quote(segment, sid)
+        price = sale["price"] if sale else self.quote(segment, sid)["last"]
         ours = bool(sale) and sale["correlation_id"] in {x["correlation_id"] for x in orders}
         logger.warning("real position of %s was already sold %s%s", bought["trading_symbol"], "by our own order" if ours else "outside this system",
                        f" at {price} (order {sale['order_id']})" if sale else f"; no sale found, the last price {price} is stored")
@@ -406,11 +442,22 @@ class Trade:
         why = {order.REFUSED: f"Dhan refused the order: {o['error']}", "REJECTED": f"Dhan rejected the order: {o['error']}",
                order.NOT_SENT: f"the order did not reach Dhan: {o['error']}"}.get(
                    o["status"], f"not filled at {price} or less, so the order was cancelled ({o['status'].lower()})")
+        return self.refuse(why, o["detail"]["lot_size"], o)
+
+    def give_up(self, why, lot_size):
+        """No order was ever stored: the trade is settled as not bought - unless another run is buying it right now."""
+        self.lock_trade()
+        if any(x["side"] == order.BUY for x in db.live_orders(self.conn.cursor(), self.sig["playbook"], self.sig["entry_ts"], pos.position_type(self.sig))):
+            self.conn.rollback()
+            raise Busy(f"another run is buying {pos.key(self.sig)} - this one stops")
+        return self.refuse(why, lot_size)
+
+    def refuse(self, why, lot_size, o=None):
         sig = {k: v for k, v in self.sig.items() if k not in ("price", "lots")}
         sig.update(kind=pos.REJECTED, refused_reason=why[:400])
         cursor = self.conn.cursor()
         row = db.lock_position(cursor, pos.key(sig))
-        d = pos.decide(row, sig, o["detail"]["lot_size"], self.now())
+        d = pos.decide(row, sig, lot_size, self.now())
         if d.result != pos.REJECTED_STORED:
             self.conn.rollback()
             return self.answer(sig, row, d, row["position_id"], None, False, None)

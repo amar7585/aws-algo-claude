@@ -240,7 +240,7 @@ def run_live(conn, sig, row, send, dhan_factory, broker_factory, deadline, **clo
     def answer(s, before, d, pid, f, sent, lot_from):
         return dict(result_of(s, before, d, pid, sent, False, lot_from), option=f["answer"] if f else None, live=True)
 
-    return live.Trade(conn, sig, send, dhan_factory, broker_factory(), deadline, option_plan, option_fill, message, answer,
+    return live.Trade(conn, sig, send, dhan_factory, broker_factory, deadline, option_plan, option_fill, message, answer,
                       **clocks).run(row)
 
 

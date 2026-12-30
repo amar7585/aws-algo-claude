@@ -7,6 +7,7 @@ other value, so a change to the signal shape is loud on both sides - the same
 rule as strategy-manager's context_version.
 """
 
+import datetime
 import os
 
 CONTRACT_VERSION = 1
@@ -56,6 +57,7 @@ TOKEN_PARAMETER_NAME = os.environ.get("TOKEN_PARAMETER_NAME", "/algo/dhan/token"
 EXPIRYLIST_URL = os.environ.get("DHAN_EXPIRYLIST_URL", "https://api.dhan.co/v2/optionchain/expirylist")
 OPTIONCHAIN_URL = os.environ.get("DHAN_OPTIONCHAIN_URL", "https://api.dhan.co/v2/optionchain")
 MARKETFEED_OHLC_URL = os.environ.get("DHAN_MARKETFEED_OHLC_URL", "https://api.dhan.co/v2/marketfeed/ohlc")
+MARKETFEED_QUOTE_URL = os.environ.get("DHAN_MARKETFEED_QUOTE_URL", "https://api.dhan.co/v2/marketfeed/quote")
 # Dhan's limits: the option-chain family 1 request per 3 s, quotes 1 per second. Paced per family inside one call;
 # a DH-904 / 429 (another function used the allowance) is retried with backoff.
 CHAIN_PACING_SECONDS = float(os.environ.get("DHAN_CHAIN_PACING_SECONDS", "3.1"))
@@ -76,8 +78,7 @@ if LIVE_PLAYBOOK and not OPTION_PAPER:
 LIVE_MAX_LOTS = 1
 ORDER_TABLE = "algo.order_master"
 ORDER_TYPE = "LIMIT"
-ORDER_VALIDITY = "DAY"
-ORDER_PRICE_BUFFER = "2"        # rupees beyond the last price (Amar 2026-12-29, the approved plan: "at most ₹2 above")
+ORDER_VALIDITY = "DAY"          # its price: the ask on a buy, the bid on a sale (Amar 2026-12-29: "i dont want +2", "Use ask and bid")
 ORDER_TICK = "0.05"             # NSE option price step
 
 # The only function that can place, change or cancel an order (its traffic leaves from the registered address).
@@ -90,7 +91,14 @@ ORDER_READ_TIMEOUT_SECONDS = 4
 
 POLL_SECONDS = 0.5
 BUY_WAIT_SECONDS = 10           # then the buy is cancelled and there is no trade
-SALE_WAIT_SECONDS = 3           # then the sale's price is lowered
+# A real buy gets ONE try (Amar 2026-12-30). A run later than this after the entry candle's close is a second try and buys
+# nothing. IT FOLLOWS THE POLLER'S TIMER (intraday-fno-poller/config.py): a run that starts 5 s after the close gets here
+# 30-45 s after it, Lambda's first retry 60 s after a failure. The day's first three runs still start a minute later:
+# 125-140 s after the close (60 paper trades).
+BUY_MAX_AGE_SECONDS = 80
+BUY_MAX_AGE_FIRST_RUNS_SECONDS = 165
+FIRST_RUNS_LAST_CLOSE = datetime.time(9, 45)
+SALE_WAIT_SECONDS = 3           # then the bid is read again and the sale's price follows it down
 CANCEL_WAIT_SECONDS = 3         # per try, two tries
 SALE_RESERVE_SECONDS = 12       # of the run, kept for cancelling a sale that did not go through, and for its alert
 RUN_MARGIN_SECONDS = 3          # a real step stops waiting this long before Lambda ends the run
