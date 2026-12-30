@@ -8,7 +8,7 @@ string comes only from /algo/neon/connection. pg8000 `format` paramstyle (%s).
 
 import decimal
 
-from config import CONTROL_TABLE, HOLIDAY_TABLE, OPTION_TABLE, POSITION_TABLE
+from config import CONTROL_TABLE, HOLIDAY_TABLE, OPTION_TABLE, ORDER_TABLE, POSITION_TABLE
 
 POSITION_COLUMNS = (
     "position_id", "playbook", "signal_key", "session_start", "security_id", "instrument_type", "exchange_segment",
@@ -51,6 +51,18 @@ def read_options(conn, position_ids):
     cur.execute(f"SELECT {', '.join(OPTION_COLUMNS)} FROM {OPTION_TABLE} WHERE position_id IN "
                 f"({', '.join(['%s'] * len(ids))}) ORDER BY position_id", ids)
     return [{c: _plain(v) for c, v in zip(OPTION_COLUMNS, r)} for r in cur.fetchall()]
+
+
+ORDER_COLUMNS = ("order_id", "playbook", "entry_ts", "position_type", "side", "status", "option_security_id", "exchange_segment",
+                 "product_type", "trading_symbol", "quantity", "filled_at", "lease_until", "done_at")
+
+
+def read_live_orders(conn, session_start):
+    """Every real Dhan order of the session, oldest first (order-manager writes them; read-only here) - none on a paper day."""
+    cur = conn.cursor()
+    cur.execute(f"SELECT {', '.join(ORDER_COLUMNS)} FROM {ORDER_TABLE} WHERE session_start = %s ORDER BY order_id",
+                [int(session_start)])
+    return [dict(zip(ORDER_COLUMNS, r)) for r in cur.fetchall()]
 
 
 def read_holidays(conn):

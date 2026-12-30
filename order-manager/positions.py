@@ -14,6 +14,7 @@ position in position master"):
     EXIT / STOP / TARGET / TRAIL / TIME EXIT / DAILY LOSS EXIT / KILL SWITCH EXIT
                        OPEN                                        close the balance -> CLOSED
                        WATCHING (not EXIT)                         the watch ends -> CLOSED, no quantity
+    SOLD OUTSIDE       OPEN, a real trade (live.py)                close the balance -> CLOSED
     WATCH ENDED        WATCHING                                    -> CLOSED, no quantity
     RE-ENTRY           WATCHING, no re-entry yet                   lots x lot_size units at price -> OPEN
     STOP MOVE          OPEN, the stop moves the trade's way        tsl_stop_loss
@@ -39,8 +40,10 @@ IST_OFFSET_SECONDS = 19800
 ENTRY, REJECTED, T1, EXIT, WATCH_ENDED, REENTRY = "ENTRY", "REJECTED", "T1", "EXIT", "WATCH ENDED", "RE-ENTRY"
 STOP, TARGET, TRAIL, STOP_MOVE = "STOP", "TARGET", "TRAIL", "STOP MOVE"
 TIME_EXIT, DAILY_LOSS_EXIT, KILL_SWITCH_EXIT = "TIME EXIT", "DAILY LOSS EXIT", "KILL SWITCH EXIT"
+# A real trade that Dhan shows as already sold, by hand or by Dhan (2026-12-30): the risk manager's step. It records, it never sells.
+SOLD_OUTSIDE = "SOLD OUTSIDE"
 OPENING = (ENTRY, REJECTED)
-CLOSING = (EXIT, STOP, TARGET, TRAIL, TIME_EXIT, DAILY_LOSS_EXIT, KILL_SWITCH_EXIT)
+CLOSING = (EXIT, STOP, TARGET, TRAIL, TIME_EXIT, DAILY_LOSS_EXIT, KILL_SWITCH_EXIT, SOLD_OUTSIDE)
 KINDS = OPENING + (T1, WATCH_ENDED, REENTRY, STOP_MOVE) + CLOSING
 
 APPLIED, DUPLICATE, REJECTED_STORED, IGNORED = "applied", "duplicate", "rejected_stored", "ignored"
@@ -240,6 +243,9 @@ def decide(row, sig, lot_size, now):
         return Decision(IGNORED, why="a step for a REFUSED position - never sent")
     if ts < int(row["last_update"]):
         return Decision(DUPLICATE, why=f"older than the last step applied ({row['last_update']}) - a late run")
+    if st == CLOSED and SOLD_OUTSIDE in (kind, row["exit_reason"]):
+        # sold by hand and by the trade's own exit at nearly the same moment: whichever was stored first stands
+        return Decision(DUPLICATE, why=f"already closed by {row['exit_reason']}")
     f = {"last_update": ts, "updated_at": now}
     bal = balance(row)
     lot = int(row["lot_size"])

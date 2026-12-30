@@ -1,5 +1,6 @@
 """
-The call to order-manager from risk-manager (P2b): one signal per SYNCHRONOUS invoke - the kill-switch closes only.
+The call to order-manager from risk-manager (P2b): one signal per SYNCHRONOUS invoke - the kill-switch closes, and since 2026-12-30
+SOLD OUTSIDE (reconcile.py: a real trade that Dhan shows as already sold; it sends no order).
 
 order-manager is the one common order manager and the only writer of algo.position_master.
 risk-manager hands it each kill-switch close and waits for the answer: applied, duplicate,
@@ -16,7 +17,7 @@ import logging
 
 import boto3
 
-from config import ORDER_MANAGER_CONTRACT_VERSION, ORDER_MANAGER_FUNCTION
+from config import ORDER_MANAGER_CONTRACT_VERSION, ORDER_MANAGER_FUNCTION, SOLD_OUTSIDE_TIMEOUT_SECONDS
 
 logger = logging.getLogger()
 _client = {}
@@ -36,3 +37,13 @@ def send(signal, client=None):
     if not isinstance(answer, dict) or answer.get("result") not in OK:
         raise RuntimeError(f"order-manager gave no usable answer for {signal['kind']}: {body[:500]!r}")
     return answer
+
+
+def send_soon(signal):
+    """The same call, given up after SOLD_OUTSIDE_TIMEOUT_SECONDS and never repeated by boto3: this run still has an SL to pass on.
+    order-manager may finish it all the same - the caller reads the positions again."""
+    if "soon" not in _client:
+        from botocore.config import Config
+        _client["soon"] = boto3.client("lambda", config=Config(connect_timeout=3, read_timeout=SOLD_OUTSIDE_TIMEOUT_SECONDS,
+                                                               retries={"total_max_attempts": 1}))
+    return send(signal, _client["soon"])

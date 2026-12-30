@@ -166,7 +166,7 @@ def holders(positions, known):
     return held
 
 
-def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=None, expiry_day=False):
+def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=None, expiry_day=False, blocked=None, left_out=()):
     """The run block: {"version", "kill_switch", "assessment", "holding", "playbooks": {name: {"mode", "force", "why",
     "positions", "holding", "confidence", "max_lots"}}}. `confidence` (confidence.score(), 2026-12-01; VWAP and the
     side's `lots` since 2026-12-09) is handed to every playbook as it is; a playbook carries its side on an ENTRY made
@@ -179,7 +179,10 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
     and False for the rest, which may open one of their own.
 
     `expiry_day` (is_expiry_day(), 2026-12-26): the OFF_ON_EXPIRY_DAY playbooks are left out, except one that holds a
-    trade - it follows it and enters nothing."""
+    trade - it follows it and enters nothing.
+
+    `blocked` {playbook: why} and `left_out` (reconcile.check(), 2026-12-30) come from the comparison with Dhan: a blocked playbook
+    enters nothing and follows its trade as always; one whose trade was just closed there gets no run, as after its own exit."""
     if a["force"]:
         base = {"mode": FORCE_EXIT, "force": a["force"], "why": "; ".join(a["why"]) or a["force"]}
     elif a["why"]:
@@ -213,6 +216,12 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
                 playbooks.pop(fn, None)
             elif playbooks.get(fn, {}).get("mode") == ENTRY_EXIT:
                 playbooks[fn].update(mode=EXIT_ONLY, why="off on an expiry day")
+    for fn, why in (blocked or {}).items():             # 2026-12-30: our table and Dhan do not agree
+        if playbooks.get(fn, {}).get("mode") == ENTRY_EXIT:
+            playbooks[fn].update(mode=EXIT_ONLY, why=why)
+    for fn in left_out:
+        if fn not in held:
+            playbooks.pop(fn, None)
     for fn in playbooks:
         playbooks[fn]["holding"] = fn in held           # 2026-12-12: per playbook - its own idea with no position is skipped
         playbooks[fn]["confidence"] = confidence
@@ -244,6 +253,17 @@ def kill_switch_answer(ask, playbook):
             "why": "the kill switch is on", "max_lots": 0, "open": None, "trades": None, "option_rupees": None}
 
 
+def close_signal(kind, p, bars, text):
+    """One close made by the risk manager itself, at the newest closed candle's close."""
+    newest = bars[-1]
+    return {"kind": kind, "playbook": p["playbook"], "signal_key": p["signal_key"],
+            "instrument": {"security_id": p["security_id"], "instrument_type": p["instrument_type"],
+                           "exchange_segment": p["exchange_segment"], "trading_symbol": p["trading_symbol"]},
+            "session_start": int(p["session_start"]), "entry_ts": int(p["entry_ts"]),
+            "direction": "long" if p["position_type"] == "LONG" else "short",
+            "candle_ts": max(int(newest["ts"]), int(p["last_update"])), "price": round(float(newest["close"]), 2), "message": text}
+
+
 def kill_switch_closes(positions, bars, playbook_names=None):
     """The KILL SWITCH EXIT signals for every open or watching position, at the newest closed candle's close."""
     newest = bars[-1]
@@ -257,9 +277,5 @@ def kill_switch_closes(positions, bars, playbook_names=None):
                 f"({_t(int(newest['ts']) + 300).strftime('%Y-%m-%d %H:%M')})\n"
                 f"entry {float(p['open_avg']):.2f}, {balance(p)} units; the database kill switch is on - no playbook runs "
                 f"for the rest of the session\nfrom: risk manager")
-        out.append({"kind": KILL_SWITCH_EXIT, "playbook": p["playbook"], "signal_key": p["signal_key"],
-                    "instrument": {"security_id": p["security_id"], "instrument_type": p["instrument_type"],
-                                   "exchange_segment": p["exchange_segment"], "trading_symbol": p["trading_symbol"]},
-                    "session_start": int(p["session_start"]), "entry_ts": int(p["entry_ts"]), "direction": direction,
-                    "candle_ts": max(int(newest["ts"]), int(p["last_update"])), "price": close, "message": text})
+        out.append(close_signal(KILL_SWITCH_EXIT, p, bars, text))
     return out

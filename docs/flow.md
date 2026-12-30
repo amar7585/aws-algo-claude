@@ -121,7 +121,7 @@ Read in clock order, a weekday looks like this:
 | immediately after | `market-classifier` | **invoke** | `intraday_sentiments`, about 33 s after the quarter hour |
 | every 5 min, 09:36–15:31 (71 runs), 5 s after the close from 09:50; at a quarter hour from 10:00 it waits for the sentiment's row (since 2026-12-30) | `intraday-fno-poller` | **cron** (its own trio) | `fno_5m_snapshot`, `fno_5m_leg` |
 | as the poller's last step, every tick (v2.1, live since 2026-11-09 16:04) | `pattern-recorder` | **invoke** | `pattern_events`; then hands each alert and (since 2026-11-14) the tick on — to `risk-manager` since 2026-11-23. Its alerts went to Telegram too until 2026-11-23 23:33 |
-| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only; since 2026-12-02 `max_lots`, the lots the daily-loss room covers; since 2026-12-26 no run for the trend and the sweep on an expiry day) |
+| on each v2.1 alert and every tick (since 2026-11-23 17:22) | `risk-manager` | **invoke** | nothing (reads `risk_control`, today's `position_master` and, since 2026-11-28, `option_paper_position` + one batched Dhan quote while an option is open; kill-switch closes through `order-manager`; since 2026-12-01 the confidence score in `run`, record only; since 2026-12-02 `max_lots`, the lots the daily-loss room covers; since 2026-12-26 no run for the trend and the sweep on an expiry day; since 2026-12-30, on a day with a real order, also `order_master` and Dhan's own positions, and its order book when a trade is gone there: a trade sold in the Dhan app is closed through `order-manager`) |
 | on each v2.1 alert, once — and on every tick (since 2026-11-14); from `risk-manager` since 2026-11-23 | `strategy-manager` | **invoke** | nothing |
 | then, on a `day_trend` up/down alert — and on every tick while it holds a position (since 2026-11-23); not on an expiry day (since 2026-12-26) | `strategy-trend-pullback` | **invoke** | nothing itself: its entry and steps go to `order-manager` |
 | on every tick, via `TICK_PLAYBOOKS` (since 2026-11-14); not on an expiry day (since 2026-12-26) | `strategy-range-liquidity-sweep` | **invoke** | `playbook_alerts` (the alert register, since 22:01); its entries + trade steps go to `order-manager` (recorded since 2026-11-22, messaged since 2026-11-23) |
@@ -585,6 +585,11 @@ never sends a message twice. Since 2026-11-28 (live since Mon 2026-11-30) an app
 changes quantity also buys or sells the paper 1 ITM option in the same transaction (CE one strike
 below ATM for a long, PE one strike above for a short; nearest weekly, the next on its expiry day)
 and adds one option line to the message. Exits are still decided on the index.
+
+**Our table is compared with Dhan first** (since 2026-12-30 16:31 IST). On a tick of a day with a real order, before the daily loss is
+judged, the units our table has open are compared with the units Dhan holds. Sold in the Dhan app: `order-manager` closes the record at that
+sale's price and the daily loss counts it in the same run. Any other difference, or Dhan cannot be read: a phone alert, no new real trade,
+and an open trade's SL and target go on. No order comes from it ([the rules](../risk-manager/README.md#our-table-against-dhan-reconcilepy--deployed-2026-12-30-1631-ist)).
 
 **Since 2026-12-01 08:53 IST `run` also carries the trend confidence score — record only.** On every alert and tick
 the risk manager works out, for each side, structure (the agreed clear swings on today's 5-min candles) + levels

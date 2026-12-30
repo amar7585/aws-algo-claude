@@ -280,6 +280,8 @@ def apply(conn, sig, dry_run, now, send, telegram_enabled=TELEGRAM_ENABLED, opti
         cursor = conn.cursor()
         try:
             row = db.lock_position(cursor, pos.key(sig))
+            if sig["kind"] == pos.SOLD_OUTSIDE and (dry_run or row is None or row.get("trade_mode") != "LIVE"):
+                raise RuntimeError(f"{sig['kind']} is for a stored real trade only, and has no dry run ({pos.key(sig)})")
             if not dry_run and is_live(cursor, sig, row, live_playbook):
                 conn.rollback()         # the lock is not held while Dhan answers; live.py has its own guards
                 return run_live(conn, sig, row, send, dhan_factory, broker_factory,

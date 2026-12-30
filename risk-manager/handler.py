@@ -35,6 +35,10 @@ option rows (algo.option_paper_position, written by order-manager) and, while an
 batched Dhan quote (a data read - no order, no static IP) to mark them live; a quote failure raises, so that
 tick invokes no playbook (the next tick catches up).
 
+OUR TABLE AGAINST DHAN (Amar 2026-12-30: "it should recociliate open position with table"): on every tick of a day with a real
+Dhan order, the units our table has open are compared with the units Dhan holds, before the daily loss is judged. A trade sold in
+the Dhan app is closed in the record at its own price; any other difference is an alert and no new real trade - reconcile.py.
+
 A MINUTE PLAYBOOK ASKS (Amar 2026-12-29, the expiry-day gamma blast): it runs every minute on its own clock, so it is not
 in the 5-minute chain. Before a buy, and every minute while it holds, it calls this function SYNCHRONOUSLY with
 {"source": "minute-playbook", "ask": "entry" | "holding", ...} and gets the answer back (rules.answer): the same kill
@@ -44,12 +48,14 @@ here for a question; the playbook sells its own trade through order-manager. No 
 Modules:
     rules.py     the decision (pure)
     db.py        the reads (control, positions, holidays, the paper options)
-    dhan.py      the one batched quote of the open paper options
+    reconcile.py  a real trade in our table against Dhan's own position (2026-12-30)
+    dhan.py      the one batched quote of the open options; the account's positions and order book (reads)
     params.py    the Dhan token and client id (auth-dhan-broker's /algo/dhan/token)
-    ordermgr.py  the synchronous call to order-manager (kill-switch closes only)
+    ordermgr.py  the synchronous call to order-manager (kill-switch closes, SOLD OUTSIDE)
     config.py    the run version, the playbook lists, the hard-rule times
 """
 
+import functools
 import json
 import logging
 import time
@@ -60,6 +66,7 @@ from neon_access import connect, ist_datetime, ist_midnight_epoch, read_neon_con
 import confidence
 import db
 import ordermgr
+import reconcile
 import rules
 from config import (ALERT_PLAYBOOKS, ALERT_SOURCE, ASK_VERSION, INVOCATION_TYPE, MAX_ASK_AGE_SECONDS, MAX_PAYLOAD_BYTES,
                     MINUTE_PLAYBOOKS, MINUTE_SOURCE, OFF_ON_EXPIRY_DAY, STRATEGY_MANAGER_FUNCTION, TICK_PLAYBOOKS, TICK_SOURCE)
@@ -120,26 +127,42 @@ def option_marks(options, dhan_factory=make_dhan):
 
 
 def decide(event, now, conn, send=None, dhan_factory=make_dhan):
-    """The whole decision on an open connection (closed by the caller). Returns (summary, payload_or_None, closes)."""
+    """The whole decision on an open connection (closed by the caller). Returns (summary, payload_or_None, closes). `send` carries
+    a SOLD OUTSIDE to order-manager."""
     source, inst, bars = read_event(event)
+    dhan_factory = functools.cache(dhan_factory)        # one client, so one token read, for the whole run
     session_start = ist_midnight_epoch(ist_datetime(bars[-1]["ts"]).date())
     control = db.read_control(conn, now)
     holidays = db.read_holidays(conn)
     positions = db.read_positions(conn, inst, session_start)
     prev_close = rules.previous_session_close(session_start, holidays)
+
+    def options_of(rows):
+        return db.read_options(conn, [p["position_id"] for p in rows if p["status"] != rules.REFUSED])
+
+    def against_dhan(options):
+        orders = db.read_live_orders(conn, session_start) if source == TICK_SOURCE else []
+        return reconcile.check(orders, positions, options, bars, now, dhan_factory, send or ordermgr.send_soon)
+
     if rules.kill_switch_on(control, prev_close):
         closes = rules.kill_switch_closes(positions, bars)
+        if not closes:          # order-manager looks at Dhan before each of these sales; with none left, is anything left there?
+            against_dhan(options_of(positions))
         return {"kill_switch": True, "control_set_at": control["set_at"], "positions": len(positions),
                 "closing": len(closes)}, None, closes
     expiry_day = rules.is_expiry_day(event.get("snapshot"), session_start)
     # The daily-loss limit in option rupees: the session's paper option rows + live marks of the open ones.
-    options = db.read_options(conn, [p["position_id"] for p in positions if p["status"] != rules.REFUSED])
+    options = options_of(positions)
+    found = against_dhan(options)       # first, so that a trade sold in the Dhan app counts with its own result
+    if found.reread:
+        positions = db.read_positions(conn, inst, session_start)
+        options = options_of(positions)
     marks = option_marks(options, dhan_factory)
     a = rules.assess(positions, bars, control, options, marks)
     # The trend confidence score (2026-12-01; VWAP and lots by score 2026-12-09): per side, at the newest candle.
     # It changes no mode; the trend playbook sizes its entry with the side's `lots`.
     conf = confidence.score(bars, event.get("daily"), event.get("snapshot"))
-    run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS, conf, expiry_day)
+    run = rules.build_run(source, a, positions, TICK_PLAYBOOKS, ALERT_PLAYBOOKS, conf, expiry_day, found.blocked, found.left_out)
     payload = dict(event, run=run)
     summary = {"kill_switch": False, "control_set_at": control["set_at"], "assessment": a, "confidence": conf,
                "holding": run["holding"], "expiry_day": expiry_day,

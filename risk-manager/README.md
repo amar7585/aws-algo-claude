@@ -48,10 +48,10 @@ pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Ev
 | | |
 |---|---|
 | Entry point | `handler.lambda_handler` |
-| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`); **live now: `lgP0wUp4…` since 2026-12-29 21:31:21 IST** (rollback version 11 = `j0QI9Mk6…`) |
-| Reads | `algo.risk_control` (row in force), `algo.position_master` (today, all playbooks), `algo.trading_holiday`, and since 2026-11-28 `algo.option_paper_position` (today) — read-only; one batched Dhan quote while an option is open (a data read) |
-| Writes | nothing. Kill-switch closes go through `order-manager` |
-| Invokes | `strategy-manager` (Event), `order-manager` (sync, kill-switch closes only) |
+| Runtime | Python 3.14, zip, 8 modules since 2026-12-01 (`handler`, `rules`, `db`, `ordermgr`, `config`, `dhan`, `params`, + `confidence`; 7 since 2026-11-28, 5 before); layers `neon-db-driver` + `neon-access`. Code `xPSb//xDCPqY+vOOz9kVWhQ67DADkoWzn9eTFuSTmsQ=` since 2026-12-01 08:53:39 IST (rollback version 2 = `hcXjKr4u…`, the 2026-11-28 code; version 1 = `KsSFZbsj…`); `lgP0wUp4…` 2026-12-29 21:31:21 IST (rollback version 11 = `j0QI9Mk6…`); **live now: `lU7r8M1M…` since 2026-12-30 16:31:26 IST**, 9 modules (+ `reconcile`), rollback version 12 = `lgP0wUp4…` |
+| Reads | `algo.risk_control` (row in force), `algo.position_master` (today, all playbooks), `algo.trading_holiday`, and since 2026-11-28 `algo.option_paper_position` (today) — read-only; one batched Dhan quote while an option is open (a data read). Since 2026-12-30 also `algo.order_master` (today) and, on a day with a real order, Dhan's own positions and order book (reads) |
+| Writes | nothing. Kill-switch closes, and since 2026-12-30 the close of a real trade that was sold in the Dhan app, go through `order-manager` |
+| Invokes | `strategy-manager` (Event), `order-manager` (sync: kill-switch closes, `SOLD OUTSIDE`) |
 | Secrets | `/algo/neon/connection`, `/algo/dhan/token` (since 2026-11-28) |
 
 **+1 in the confidence score when price is moving away from VWAP — DEPLOYED 2026-12-26 17:34 IST** (Amar: "dont change
@@ -64,6 +64,10 @@ First live session: Mon 2026-12-28 (a normal day); first expiry day: Tue 2026-12
 
 **It answers the expiry playbook's questions — DEPLOYED 2026-12-29 21:31 IST** (Amar: "deploy now"; section below). Code
 `lgP0wUp4…`, rollback version 11 = `j0QI9Mk6…`. First use: the next expiry day, Tue 2027-01-05.
+
+**Our table is compared with Dhan on every 5-minute run — DEPLOYED 2026-12-30 16:31 IST** (Amar: "it should recociliate open
+position with table", then "Deploy now"; section below). Code `lU7r8M1M…`, rollback version 12 = `lgP0wUp4…`. First run that reads Dhan's
+account: the first 5-minute run after the next real order.
 
 ## The rules ([rules.py](rules.py), pure)
 
@@ -149,6 +153,51 @@ code):
 - Runner section H (`holder_check.py`; `test_holder_check.py` all ok) judges a code set carrying this rule per
   playbook: H1 no playbook entered while its own trade was open, H2 no holder got a second entry and the sweep kept
   running, H3 as before; trend and sweep open together is listed as info.
+
+## Our table against Dhan ([reconcile.py](reconcile.py)) — DEPLOYED 2026-12-30 16:31 IST
+
+Amar, 2026-12-30: "if there is position in loss but not closed in table it will be gap so it should recociliate open position
+with table", then "Build the plan as written and test it; no deploy until you say so", and after the close that day "Deploy now".
+
+On every 5-minute tick of a day with a real order (`algo.order_master`), before the daily loss is judged and before any playbook runs,
+the units our table has open are compared with the units Dhan holds. Only the contracts this system bought that day are compared;
+his own trades in other contracts are not looked at. On a paper day Dhan's account is not read.
+
+| Our table | Dhan | What happens |
+|---|---|---|
+| open | the same units | nothing |
+| open | none, and the sale is in the order book | `SOLD OUTSIDE` to `order-manager`: the record is closed at that sale's own price, the daily loss counts it in the same run, he gets the message |
+| open | none, and no such sale | alert; the SL and the target go on (Dhan's answer may be wrong) |
+| closed | units still held | alert: a real position without an SL. It is not sold, it may be his own trade |
+| any | short (minus units) | alert |
+| any | another number, or it cannot be read | alert; the SL and the target go on |
+
+- **No order comes from this.** It reads, logs, and asks for `SOLD OUTSIDE`, a step that has no way to an order.
+- **While the two do not agree, that playbook opens no new trade** (`exit_only`, the reason in `why`). Also when Dhan cannot be read.
+- After a clean close the playbook is left out of that one run and can trade again from the next. The trade counts as one of its 3.
+- **An order being worked is left alone:** no comparison while a buy is being worked, a sale has no known end, or an order finished less
+  than 15 s ago. A buy still without a known end after that is an alert.
+- **It never stops the run:** any failure at Dhan or in `order-manager` becomes an alert, because an open trade's SL needs the run. The
+  waits are short: 2 tries of 3 s per read, 10 s for `order-manager`, which is asked only if Dhan answered within 10 s.
+- **An alert is one ERROR line,** which `error-notifier` sends to the phone; the same one again after about 30 minutes.
+- With the kill switch on, the closes go first (`order-manager` looks at Dhan before each sale). The comparison runs once nothing is
+  left to close.
+- Not covered: up to 5 minutes between two looks; a sale and a new buy of the same contract inside 5 minutes look unchanged.
+- **Seen on the real account 2026-12-30 14:27 IST** (`validate_real.py`, two reads, nothing sent or written): Dhan keeps a sold position in its
+  list with `netQty` 0 (`positionType` CLOSED), and its order times have the form the code compares. Table and Dhan agreed. With today's sold trade
+  set to open in memory only, the check found the real sale (65 units at ₹138.50, 09:57:13) and would have closed the record at that price.
+- **Not yet seen on the real account:** a position while it is open, because none was open at that moment.
+
+Checked offline 2026-12-30 (`pattern-recorder/replay/out/reconcile-2026-12-30/`, git-ignored): the real code of both functions against a
+pretend Dhan, every row of the table, crashes at every point of the closing step, **38 of 38 deliberate faults caught**; 3,000 random books
+without a real order decide exactly as the live code; the whole chain on 36 past sessions gives identical trades and messages, and 12-01
+also with trend and sweep on and with a lower loss limit, so that the daily-loss exit fires.
+
+**Deployed Wed 2026-12-30, after the close:** `order-manager` first at 16:31:02 IST (`vGW9hSyL…`; it must know `SOLD OUTSIDE`), then this
+function at 16:31:26 IST (`lU7r8M1McngLfQANB7k/iwwoC71+J0Ff2z/WNySP3l4=`, 9 modules). No table, permission, setting or timer changed. After it:
+a dry-run entry at `order-manager` (rolled back, nothing sent) and one minute question here (read only) both answered without an error.
+
+**Rollback: this function first, to version 12** = `lgP0wUp4t01LYqZ8w099E4qTZ6fhU/SpkjcihgpfSyU=`, then `order-manager` to version 13 = `X6ccjU+C…`.
 
 ## The expiry playbook's questions — DEPLOYED 2026-12-29 21:31 IST
 

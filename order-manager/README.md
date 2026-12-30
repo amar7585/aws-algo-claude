@@ -27,7 +27,7 @@ Amar, 2026-11-22: "common order manager like what we have in algo_trading app ju
 | Reads | `algo.position_master` (its own row, locked), `algo.instrument_master` (the lot size), `algo.option_paper_position` (its own row, locked); with `OPTION_PAPER` on, Dhan's option chain at an entry and a quote at each sale (data reads only); for a real trade also Dhan's orders and positions |
 | Writes | `algo.position_master`, since 2026-11-28 `algo.option_paper_position` and, since 2026-12-29, `algo.order_master` (migrations [table](../migrations/2026-12-29-order-master.sql), [real orders](../migrations/2026-12-29-live-orders.sql); real orders only) — **its only writer** ([schema](schema.sql), migrations [2026-11-22](../migrations/2026-11-22-position-master.sql), [2026-11-28](../migrations/2026-11-28-option-paper.sql), [2026-12-01](../migrations/2026-12-01-position-confidence.sql)) |
 | Secrets | `/algo/neon/connection`, `/algo/telegram/brief`, `/algo/dhan/token` (since 2026-11-28) (SSM) |
-| Status | **running.** 120 s for a real buy at a quarter hour `X6ccjU+C…` since 2026-12-30 12:27 IST (rollback version 12 = `kEqeZPOM…`). The buy limit follows the 5-second start `kEqeZPOM…` since 2026-12-30 11:08 IST (rollback version 11 = `BrC4t9qo…`). A real buy gets one try only `BrC4t9qo…` 2026-12-30 09:58 IST (rollback version 10 = `gY8SwsdD…`). Real orders at the ask / the bid `gY8SwsdD…` 2026-12-29 23:15 IST (rollback version 9 = `oRcw9r7L…`, last price ± ₹2). The named contract for [strategy-gamma-blast](../strategy-gamma-blast/README.md) `oRcw9r7L…` 2026-12-29 21:31 IST (rollback version 8 = `g09FWfcg…`, the real-order build). Real orders for the 5 EMA `g09FWfcg…` since 2026-12-29 21:24 IST, deployed with `LIVE_PLAYBOOK` unset, **switched on by Amar 22:27 IST** (rollback version 7 = `0Sj+Rgo5…`). Shadow orders `3Jqy5biw…` 20:10 to 21:24 that evening, no trade ran on it. SL MOVED with booked / open lots `0Sj+Rgo5…` since 2026-12-24 11:43:10 IST (rollback version 6). The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
+| Status | **running.** The step `SOLD OUTSIDE` `vGW9hSyL…` since 2026-12-30 16:31 IST (rollback version 13 = `X6ccjU+C…`, after `risk-manager` is back on version 12). 120 s for a real buy at a quarter hour `X6ccjU+C…` 2026-12-30 12:27 IST (rollback version 12 = `kEqeZPOM…`). The buy limit follows the 5-second start `kEqeZPOM…` since 2026-12-30 11:08 IST (rollback version 11 = `BrC4t9qo…`). A real buy gets one try only `BrC4t9qo…` 2026-12-30 09:58 IST (rollback version 10 = `gY8SwsdD…`). Real orders at the ask / the bid `gY8SwsdD…` 2026-12-29 23:15 IST (rollback version 9 = `oRcw9r7L…`, last price ± ₹2). The named contract for [strategy-gamma-blast](../strategy-gamma-blast/README.md) `oRcw9r7L…` 2026-12-29 21:31 IST (rollback version 8 = `g09FWfcg…`, the real-order build). Real orders for the 5 EMA `g09FWfcg…` since 2026-12-29 21:24 IST, deployed with `LIVE_PLAYBOOK` unset, **switched on by Amar 22:27 IST** (rollback version 7 = `0Sj+Rgo5…`). Shadow orders `3Jqy5biw…` 20:10 to 21:24 that evening, no trade ran on it. SL MOVED with booked / open lots `0Sj+Rgo5…` since 2026-12-24 11:43:10 IST (rollback version 6). The phone message format `0mHG9CmQ…` since 2026-12-23 10:53:07 IST (rollback version 5 = `/NbCNtDU…`). Earlier: P1 deployed 2026-11-22 21:16:44 IST; P2b `EUUQoC7Y…` 2026-11-23 15:32; option paper `0b6JDpBs…` 2026-11-28 18:08 IST (`OPTION_PAPER=on` from Mon 2026-11-30 00:00 IST); the confidence score `S+ZcDcpZ…` 2026-12-01 08:52:51 IST; **the confidence line with VWAP `/NbCNtDU…` since 2026-12-09 17:51:32 IST** (rollback version 4 = `S+ZcDcpZ…`; version 3 = `0b6JDpBs…`; version 2 = `EUUQoC7Y…`). Committed + pushed (03e25ae) |
 
 ## Real Dhan orders for the 5 EMA
 
@@ -57,6 +57,17 @@ aws lambda update-function-configuration --region ap-south-1 --function-name ord
 **The sale:** Dhan's own position is read first, so never more than is held is sold. LIMIT at the best buyer's price (the bid, from
 Dhan's full quote, `/v2/marketfeed/quote`). Not sold in 3 s: the bid is read again and the price follows it down, until it is sold. Not sold in the run: cancelled, phone alert "REAL POSITION NOT SOLD", and the step is retried (twice within
 3 minutes, then at each 5-minute tick). Sold by hand or by Dhan: stored at that sale's price, nothing is sent.
+
+**Sold in the Dhan app — `SOLD OUTSIDE`, live since 2026-12-30 16:31 IST** (Amar: "it should recociliate open position with table"). Before that
+such a trade stayed open in the table until its own SL, target or 15:15. Now the risk manager compares the table with Dhan on
+every 5-minute run ([the rules](../risk-manager/README.md#our-table-against-dhan-reconcilepy--deployed-2026-12-30-1631-ist)) and sends this step.
+- **It never sends an order.** It has no order code, so no order id can even be made for it.
+- It looks at Dhan again itself, and closes the record only when Dhan holds 0 units and its order book has a filled sale of at least our units.
+  Otherwise the answer is `ignored`, with the reason, and nothing changes.
+- If that sale is our own order that could not be stored before, the record gets that step's own reason (`STOP`, `TARGET`, ...).
+- Only for a stored real trade: a paper trade, an unknown trade or a dry run raises. If the trade's own exit was stored first, that one stands.
+- The message: `SOLD OUTSIDE THE SYSTEM`, the result after charges, both prices, and the time of the sale.
+- Checked with the risk manager's side: `test_reconcile.py`, 38 of 38 faults caught; `test_live.py` ALL PASS; the 22 paper steps identical.
 
 **The price, Amar 2026-12-29:** "i dont want +2 because we are unnessesary giving up 2 points total 4", then "Use ask and bid". Until 23:15 that
 day it was the last price ± ₹2; no real order went out with it.
@@ -235,7 +246,7 @@ the ATM, so its `ENTRY` / `REJECTED` names it in one extra block:
    "confidence": {"score": 1, "structure": "up", "s_structure": 1, "levels": "2/3", "s_levels": 0, "at": "<candle START>"}}}
 ```
 
-**Kinds:** `ENTRY`, `REJECTED`, `T1`, `EXIT` (with `watch: true` for the sweep's exit-and-watch), `WATCH ENDED`, `RE-ENTRY`, `STOP`, `TARGET`, `TRAIL`, `STOP MOVE`, `TIME EXIT`, `DAILY LOSS EXIT`, `KILL SWITCH EXIT`.
+**Kinds:** `ENTRY`, `REJECTED`, `T1`, `EXIT` (with `watch: true` for the sweep's exit-and-watch), `WATCH ENDED`, `RE-ENTRY`, `STOP`, `TARGET`, `TRAIL`, `STOP MOVE`, `TIME EXIT`, `DAILY LOSS EXIT`, `KILL SWITCH EXIT`; since 2026-12-30 `SOLD OUTSIDE`.
 
 **`confidence` (optional, since 2026-12-01; record only until 2026-12-09):** the risk manager's trend confidence score for the
 signal's side ([risk-manager README](../risk-manager/README.md)), carried by a playbook on an `ENTRY` / `REJECTED`
@@ -268,6 +279,7 @@ made on the candle it was read on.
 | `EXIT` with `watch` | `OPEN` | close the balance → `WATCHING` |
 | `EXIT` / `STOP` / `TARGET` / `TRAIL` / `TIME EXIT` / `DAILY LOSS EXIT` / `KILL SWITCH EXIT` | `OPEN` | close the balance → `CLOSED` |
 | | `WATCHING` (not `EXIT`) | the watch ends → `CLOSED`, nothing to close |
+| `SOLD OUTSIDE` | `OPEN` and a real trade | close the balance → `CLOSED` at the price of the sale Dhan shows; no order |
 | `WATCH ENDED` | `WATCHING` | → `CLOSED` |
 | `RE-ENTRY` | `WATCHING`, no re-entry yet | `lots` × `lot_size` units at `price` → `OPEN` |
 | `STOP MOVE` | `OPEN`, the stop moves the trade's way | `tsl_stop_loss` |

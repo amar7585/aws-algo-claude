@@ -11,6 +11,8 @@ sold for real. There is no paper fill beside it: the record holds Dhan's own pri
            the order row is COMMITTED -> sent at the bid -> polled, following the bid down every SALE_WAIT_SECONDS. Out of
            time: cancelled (so a sale by hand cannot sell it twice), a "NOT SOLD" alert, and the run FAILS - the caller's
            retry a minute later, and every 5-min tick after that, tries again
+    SOLD OUTSIDE   the risk manager saw at Dhan that the trade is already sold (Amar 2026-12-30: "it should recociliate open
+           position with table"). Checked here once more and stored at that sale's own price. IT NEVER SENDS AN ORDER
 
 NEVER TWO ORDERS FOR ONE STEP:
   * the row is stored before anything is sent, and the table itself takes one BUY per trade, ever, and one unfinished SALE
@@ -37,7 +39,7 @@ from config import (BUY_MAX_AGE_FIRST_RUNS_SECONDS, BUY_MAX_AGE_QUARTER_HOUR_SEC
 
 logger = logging.getLogger()
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-STEPS = (pos.ENTRY, pos.STOP, pos.TARGET, pos.TIME_EXIT, pos.DAILY_LOSS_EXIT, pos.KILL_SWITCH_EXIT)
+STEPS = (pos.ENTRY, pos.STOP, pos.TARGET, pos.TIME_EXIT, pos.DAILY_LOSS_EXIT, pos.KILL_SWITCH_EXIT, pos.SOLD_OUTSIDE)
 BUY_FROM, BUY_UNTIL = datetime.time(9, 15), datetime.time(15, 15)
 CANDLE_SECONDS = 300
 
@@ -304,16 +306,22 @@ class Trade:
         except Exception:  # noqa: BLE001 - only the alert's wording
             return f"position {pid}"
 
-    def _sell(self, row):
+    def open_trade(self, row):
+        """(option row, open units, the filled buy, every order) of a stored open trade. RAISES when its records disagree."""
         sig, pid = self.sig, row["position_id"]
         opt_row = self.read(db.lock_option, pid)
         orders = self.read(db.live_orders, sig["playbook"], sig["entry_ts"], pos.position_type(sig))
         bought = next((x for x in orders if x["side"] == order.BUY and x["status"] == order.TRADED), None)
-        sales = [x for x in orders if x["side"] == order.SELL]
         units = int(opt_row["open_units"]) if opt_row else 0
         if units <= 0 or bought is None or units != int(pos.balance(row)):
             raise RuntimeError(f"real position {pid} is open, but its records disagree (option {units} units, index "
                                f"{pos.balance(row)}, buy order {'found' if bought else 'missing'})")
+        return opt_row, units, bought, orders
+
+    def _sell(self, row):
+        sig, pid = self.sig, row["position_id"]
+        opt_row, units, bought, orders = self.open_trade(row)
+        sales = [x for x in orders if x["side"] == order.SELL]
         sid, segment = str(opt_row["option_security_id"]), opt_row["exchange_segment"]
         o = next((x for x in sales if x["status"] == order.TRADED), None)
         if o is not None:                   # sold by an earlier run that could not store it
@@ -376,6 +384,31 @@ class Trade:
         if a["outcome"] == "accepted":
             self.save(o, limit_price=price)
 
+    # ---- already sold, not by this system ------------------------------------------------------------------------------
+    def sold_outside(self, row):
+        """The risk manager's step (2026-12-30): Dhan shows nothing left of this trade. It is looked at here once more - no unit
+        held AND a filled sale of all of them after the buy - and stored at that sale's price. Anything else is `ignored`: nothing
+        changes, and the trade's own SL, target or 15:15 exit goes on. NO ORDER CAN LEAVE FROM HERE: nothing below places one,
+        and this kind has no order id (order.STEP_CODES)."""
+        opt_row, units, bought, orders = self.open_trade(row)
+        mine = {x["correlation_id"]: x for x in orders if x["side"] == order.SELL}
+        if any(x["done_at"] is None for x in mine.values()):
+            return self.leave(row, "our own sale of it is not finished")
+        sid = str(opt_row["option_security_id"])
+        held = self.broker.held_units(sid)
+        if held:
+            return self.leave(row, f"Dhan shows {held} units")
+        sale = self.last_sale(sid, bought)
+        if sale is None or sale["filled"] < units:
+            return self.leave(row, "Dhan's order book has no sale of all its units after the buy")
+        if sale["correlation_id"] in mine:          # our own sale that could not be stored: it keeps its own reason
+            self.sig["kind"] = mine[sale["correlation_id"]]["kind"]
+        return self.record_sale(sale, sale["price"], bought, orders)
+
+    def leave(self, row, why):
+        logger.warning("real position %s stays as it is: %s", row["position_id"], why)
+        return self.answer(self.sig, row, pos.Decision(pos.IGNORED, why=why), row["position_id"], None, False, None)
+
     # ---- the record --------------------------------------------------------------------------------------------------
     def store(self, sig, d_row, d, fields=None, order_row=None):
         """Position, option row and the order's position id in ONE transaction. Returns the position id."""
@@ -405,16 +438,23 @@ class Trade:
     def record_outside(self, sid, segment, held, bought, orders):
         """Dhan shows nothing left to sell: sold by hand, squared off by Dhan, or by an order of ours that Dhan did not show
         when it was looked up. Stored as the close; nothing is sent."""
-        since = datetime.datetime.fromtimestamp(int(bought["filled_at"]) - 60, IST).strftime("%Y-%m-%d %H:%M:%S")
-        sale = self.broker.last_sale(sid, since)
+        sale = self.last_sale(sid, bought)
         if sale is None and held is None:
             raise RuntimeError("Dhan lists no position in this contract and no sale of it")
-        price = sale["price"] if sale else self.quote(segment, sid)["last"]
+        return self.record_sale(sale, sale["price"] if sale else self.quote(segment, sid)["last"], bought, orders)
+
+    def last_sale(self, sid, bought):
+        since = datetime.datetime.fromtimestamp(int(bought["filled_at"]) - 60, IST).strftime("%Y-%m-%d %H:%M:%S")
+        return self.broker.last_sale(sid, since)
+
+    def record_sale(self, sale, price, bought, orders):
+        """Store a sale this run did not make. `sale` None = Dhan has none, and `price` is an estimate."""
         ours = bool(sale) and sale["correlation_id"] in {x["correlation_id"] for x in orders}
         logger.warning("real position of %s was already sold %s%s", bought["trading_symbol"], "by our own order" if ours else "outside this system",
                        f" at {price} (order {sale['order_id']})" if sale else f"; no sale found, the last price {price} is stored")
         if not ours:
-            self.sig["sale_note"] = "Sold in the Dhan app or by Dhan, not by this system" + ("" if sale else " (price is an estimate)")
+            self.sig["sale_note"] = (f"Sold in the Dhan app or by Dhan{phone.at(sale['time']) if sale else ''}, not by this system"
+                                     + ("" if sale else " (price is an estimate)"))
         return self._record(order.SELL, price, int(bought["quantity"]), bought["detail"], None,
                             {"order_id": sale["order_id"] if sale else None, "outside": not ours, "real": True})
 
@@ -495,4 +535,6 @@ class Trade:
                 return self.answer(sig, row, d, row["position_id"], None, False, None)
         if sig["kind"] not in STEPS or (row is None) != (sig["kind"] == pos.ENTRY):
             raise RuntimeError(f"{sig['kind']} is not a step a real trade can take here - only {', '.join(STEPS)}")
+        if sig["kind"] == pos.SOLD_OUTSIDE:
+            return self.sold_outside(row)
         return self.buy() if row is None else self.sell(row)

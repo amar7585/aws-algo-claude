@@ -74,3 +74,15 @@ CHAIN_PACING_SECONDS = 3.1      # unused here (no option-chain call) - dhan.py i
 QUOTE_PACING_SECONDS = float(os.environ.get("DHAN_QUOTE_PACING_SECONDS", "1.1"))
 DHAN_RETRIES = int(os.environ.get("DHAN_RETRIES", "3"))
 DHAN_TIMEOUT_SECONDS = float(os.environ.get("DHAN_TIMEOUT_SECONDS", "6"))
+
+# OUR TABLE AGAINST DHAN (reconcile.py, Amar 2026-12-30: "it should recociliate open position with table"). Only on a day with a real
+# order. The run has 30 s and the SL of an open trade needs it, so every wait here is short: at worst 2 reads x 2 tries x 3 s, and
+# order-manager is asked only inside the budget (it usually answers in under 2 s, about 6 s cold).
+ORDER_TABLE = "algo.order_master"
+DHAN_ORDERS_URL = os.environ.get("DHAN_ORDERS_URL", "https://api.dhan.co/v2/orders")
+DHAN_POSITIONS_URL = os.environ.get("DHAN_POSITIONS_URL", "https://api.dhan.co/v2/positions")
+ACCOUNT_READ_TRIES = 2
+ACCOUNT_READ_TIMEOUT_SECONDS = 3
+CHECK_BUDGET_SECONDS = 10
+SOLD_OUTSIDE_TIMEOUT_SECONDS = 10
+ORDER_SETTLE_SECONDS = 15       # an order that finished this short a time ago may not show in Dhan's position, or in our table, yet

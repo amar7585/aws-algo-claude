@@ -36,7 +36,8 @@ LEVELS = {"orh": "15-min high", "orl": "15-min low", "pdh": "PDH", "pdl": "PDL",
           "15min high": "15-min high", "15min low": "15-min low"}
 OPENING = ("ENTRY", "RE-ENTRY")
 EXITS = {"STOP": "SL HIT", "TARGET": "TARGET HIT", "TRAIL": "TRAILING SL HIT", "EXIT": "EXIT",
-         "TIME EXIT": "CLOSED AT 3:15 PM", "DAILY LOSS EXIT": "DAILY LOSS LIMIT", "KILL SWITCH EXIT": "KILL SWITCH"}
+         "TIME EXIT": "CLOSED AT 3:15 PM", "DAILY LOSS EXIT": "DAILY LOSS LIMIT", "KILL SWITCH EXIT": "KILL SWITCH",
+         "SOLD OUTSIDE": "SOLD OUTSIDE THE SYSTEM"}
 FORCED = ("DAILY LOSS EXIT", "KILL SWITCH EXIT")
 CLOSE_LINE = "on a 5-min close"      # the trend's SL is a 5-min CLOSE beyond the line, not a touch
 
@@ -171,6 +172,14 @@ def plain_reason(reason):
             say = next((f for start, f in PLAIN_REASONS if part.startswith(start)), None)
             out.append(say(part) if say else part)
     return "; ".join(out) or "refused by the risk manager"
+
+
+def at(dhan_time):
+    """Dhan's '2026-12-30 10:42:07' (IST) -> ' at 10:42 AM'; '' when it is not in that form."""
+    try:
+        return " at " + datetime.datetime.strptime(str(dhan_time)[:19], "%Y-%m-%d %H:%M:%S").strftime("%I:%M %p").lstrip("0")
+    except ValueError:
+        return ""
 
 
 def alert(title, *lines):
