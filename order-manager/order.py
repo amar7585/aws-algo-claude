@@ -19,7 +19,9 @@ from config import ORDER_TICK, ORDER_TYPE, ORDER_VALIDITY, PRODUCT_TYPE
 LIVE = "LIVE"
 BUY, SELL = "BUY", "SELL"
 PREFIX = {"strategy-five-ema-short": "5ES"}
-STEP_CODES = {"ENTRY": "EN", "STOP": "SL", "TARGET": "TG", "TIME EXIT": "TX", "DAILY LOSS EXIT": "DL", "KILL SWITCH EXIT": "KS"}
+# A STOP MOVE has no code: it changes the record only and never sends an order.
+STEP_CODES = {"ENTRY": "EN", "STOP": "SL", "TARGET": "TG", "TRAIL": "TR", "TIME EXIT": "TX", "DAILY LOSS EXIT": "DL",
+              "KILL SWITCH EXIT": "KS"}
 
 # Our own states of an order row, before Dhan has a state for it (or when it never will).
 SENDING, UNKNOWN, REFUSED, NOT_SENT = "SENDING", "UNKNOWN", "REFUSED", "NOT_SENT"

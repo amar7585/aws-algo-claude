@@ -14,6 +14,9 @@ sold for real. There is no paper fill beside it: the record holds Dhan's own pri
     SOLD OUTSIDE   the risk manager saw at Dhan that the trade is already sold (Amar 2026-12-30: "it should recociliate open
            position with table"). Checked here once more and stored at that sale's own price. IT NEVER SENDS AN ORDER
 
+    STOP MOVE      the trade's SL moves (Amar 2026-12-31: his 5 EMA rule trails it to each new swing high). Only the record and the
+           message: NO ORDER. The playbook watches the SL on 5-min closes; nothing waits at Dhan
+
 NEVER TWO ORDERS FOR ONE STEP:
   * the row is stored before anything is sent, and the table itself takes one BUY per trade, ever, and one unfinished SALE
   * an answer that got lost is looked up in Dhan's order book by the correlation id. It is never sent again blindly: a buy that
@@ -39,7 +42,8 @@ from config import (BUY_MAX_AGE_FIRST_RUNS_SECONDS, BUY_MAX_AGE_QUARTER_HOUR_SEC
 
 logger = logging.getLogger()
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-STEPS = (pos.ENTRY, pos.STOP, pos.TARGET, pos.TIME_EXIT, pos.DAILY_LOSS_EXIT, pos.KILL_SWITCH_EXIT, pos.SOLD_OUTSIDE)
+STEPS = (pos.ENTRY, pos.STOP_MOVE, pos.STOP, pos.TARGET, pos.TRAIL, pos.TIME_EXIT, pos.DAILY_LOSS_EXIT, pos.KILL_SWITCH_EXIT,
+         pos.SOLD_OUTSIDE)
 BUY_FROM, BUY_UNTIL = datetime.time(9, 15), datetime.time(15, 15)
 CANDLE_SECONDS = 300
 
@@ -409,6 +413,18 @@ class Trade:
         logger.warning("real position %s stays as it is: %s", row["position_id"], why)
         return self.answer(self.sig, row, pos.Decision(pos.IGNORED, why=why), row["position_id"], None, False, None)
 
+    # ---- the SL moves ------------------------------------------------------------------------------------------------
+    def move_stop(self, row):
+        """Store the new SL of an open trade, then its message. Nothing is sent to Dhan and no quantity changes."""
+        sig = self.sig
+        stored = db.lock_position(self.conn.cursor(), pos.key(sig))
+        d = pos.decide(stored, sig, row["lot_size"], self.now())
+        if d.result != pos.APPLIED:
+            self.conn.rollback()
+            return self.answer(sig, stored, d, row["position_id"], None, False, None)
+        pid = self.store(sig, stored, d)
+        return self.tell(sig, stored, d, None, pid, None)
+
     # ---- the record --------------------------------------------------------------------------------------------------
     def store(self, sig, d_row, d, fields=None, order_row=None):
         """Position, option row and the order's position id in ONE transaction. Returns the position id."""
@@ -537,4 +553,6 @@ class Trade:
             raise RuntimeError(f"{sig['kind']} is not a step a real trade can take here - only {', '.join(STEPS)}")
         if sig["kind"] == pos.SOLD_OUTSIDE:
             return self.sold_outside(row)
+        if sig["kind"] == pos.STOP_MOVE:
+            return self.move_stop(row)
         return self.buy() if row is None else self.sell(row)

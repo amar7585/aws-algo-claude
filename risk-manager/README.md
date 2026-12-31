@@ -41,6 +41,14 @@ the 8 a day for all still applies on top. To change the number: the config line,
   ₹-19,795), 4 a day ₹-1,371 (₹-22,884), no limit ₹+919 (₹-21,798; never more than 5). From September (73 sessions):
   ₹+18,691 / +14,703 / +14,615. All in `pattern-recorder/replay/out/five-ema-chain-2026-12-20/` (git-ignored).
 
+**No new 5 EMA trade after 12:00 — DEPLOYED 2026-12-31 16:49 IST** (Amar's own rule is "9 to 12"): `config.LAST_ENTRY_CLOSE`, code
+`eWhzFc7b…`, rollback version 13 = `lU7r8M1M…` (only `config.py` and `rules.py` changed). On a candle that closes after 12:00 that
+playbook gets no run, so it sends no SKIPPED messages all afternoon; one closing at 12:00 may still be entered. If it holds a trade it
+follows it to its exit, `exit_only`. The other playbooks are not touched. Goes back together with order-manager and
+[the playbook](../strategy-five-ema-short/README.md).
+
+- Checked offline: 3,000 random books give the same decisions as before with the 12:00 rule taken out; the whole chain on 36 sessions.
+
 ```
 pattern-recorder --(Event: each alert once, then the tick)--> risk-manager --(Event, + run)--> strategy-manager --> playbooks
 ```
@@ -86,6 +94,8 @@ account: the first 5-minute run after the next real order.
     2026-11-28 18:08 IST (below); the point-lot check is removed from the code.**
   - **One playbook's own trades per day** (2026-12-20, `config.MAX_TRADES_PER_PLAYBOOK`: the 5 EMA short 3): counts that
     playbook's non-REFUSED positions of the session; at its limit only that playbook gets `exit_only`.
+  - **One playbook's last entry** (2026-12-31, `config.LAST_ENTRY_CLOSE`: the 5 EMA short 12:00): on a later candle it gets no run,
+    unless it holds a trade (`exit_only`).
   - **A `risk_control` limit that binds** puts every playbook in `exit_only` (`why: max open positions 4/4` / `max trades per day
     8/8`): a would-be entry is still sent, headed REJECTED, and stored REFUSED; a sweep re-entry ends the watch.
   - **A loss breach** = `force_exit("DAILY LOSS EXIT")`, and the day stays off (while realised <= -limit, or once any

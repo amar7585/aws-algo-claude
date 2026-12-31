@@ -498,8 +498,10 @@ flowchart TD
 
     TICKINV --> FIVE["strategy-five-ema-short (since 2026-12-20)<br/><i>the previous day's candles warm the 5 EMA up</i>"]
     FIVE --> FHOLD{"holds its short?"}
-    FHOLD -->|"yes: SL, target 1:2<br/>or the forced exit"| OMX
-    FHOLD -->|"no: the newest candle breaks the low of a setup<br/>above the 5 EMA, near 15-min high/low, PDH or PDL"| FENT{{"ENTRY through order-manager<br/><i>1 lot, SL = the setup's high, target 1:2,<br/>REJECTED outside entry_exit;<br/>a real Dhan order since 2026-12-29</i>"}}
+    FHOLD -->|"yes: a close above the SL, the forced exit,<br/>or a lower SL (each new swing high)"| OMX
+    FHOLD -->|"no: the newest candle closed below the low of the candle before it,<br/>which stood above the 5 EMA near 15-min high/low, PDH or PDL"| FCNT{"more Nifty 50 stocks<br/>down than up now?"}
+    FCNT -->|"yes"| FENT{{"ENTRY through order-manager<br/><i>1 lot, SL = that candle's high on a 5-min close, no target;<br/>a real Dhan order since 2026-12-29</i>"}}
+    FCNT -->|"no, or not readable"| FREJ{{"REJECTED through order-manager<br/><i>a silent SKIPPED message;<br/>also outside entry_exit</i>"}}
     FHOLD -->|"no setup"| FDOWN(["stand down, naming the reason"])
 
     TICKINV --> SWEEP["strategy-range-liquidity-sweep<br/><b>asserts context_version</b>"]
@@ -634,6 +636,12 @@ the index's session VWAP on the side, and further that way than three candles ea
 `run`: they are not invoked, take no trade and send no message, and the sweep writes no `playbook_alerts` rows. The 5 EMA
 short runs as usual. One of the two that already holds a trade would still follow it, exit only. A missing expiry date raises,
 and no playbook runs on that tick.
+
+**Since 2026-12-31 16:49 IST, the 5 EMA short takes no new trade after 12:00** (Amar's "9 to 12"). On a candle closing after 12:00 it gets
+no `run`, so it is not invoked, unless it holds a trade: then it follows it to its exit, exit only.
+
+**Since 2026-12-31 16:49 IST, a real 5 EMA trade's SL moves too.** It is a change in the record and a silent message only: no order waits at
+Dhan, and the trade is sold when a 5-min candle closes above the SL.
 
 **Since 2026-12-29 22:27 IST, a new 5 EMA trade is a real Dhan order, not a paper one** (`LIVE_PLAYBOOK` on `order-manager`,
 switched on by Amar). The rules and limits are the same. `order-manager` stores the order, then sends it through

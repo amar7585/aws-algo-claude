@@ -217,12 +217,25 @@ def phone_message(cursor, sig, row, d, o, pid, option_paper, fallback, dhan_fact
 
 def is_live(cursor, sig, row, live_playbook):
     """Is this step a REAL one? A stored position says so itself (the switch does not matter any more); a new trade when
-    LIVE_PLAYBOOK names its playbook, or when an earlier run already stored a real order for it."""
+    LIVE_PLAYBOOK names its playbook, or when an earlier run already stored a real order for it - then also a REJECTED (see
+    settle_the_buy)."""
     if row is not None:
         return row.get("trade_mode") == "LIVE"
-    if sig["kind"] != pos.ENTRY or sig["playbook"] not in LIVE_ALLOWED:
+    if sig["kind"] not in pos.OPENING or sig["playbook"] not in LIVE_ALLOWED:
         return False
-    return sig["playbook"] == live_playbook or bool(db.live_orders(cursor, sig["playbook"], sig["entry_ts"], pos.position_type(sig)))
+    return (sig["kind"] == pos.ENTRY and sig["playbook"] == live_playbook) or bool(db.live_orders(cursor, sig["playbook"], sig["entry_ts"], pos.position_type(sig)))
+
+
+def settle_the_buy(sig):
+    """A REJECTED for a trade that already has a real buy order (2026-12-31). The 5 EMA reads the advance / decline count again when
+    Lambda runs a failed tick a second time, and it may say no now, after the first run's order went out. The order decides, not
+    the second look: the step is that ENTRY, and live.py finds out what became of its order. It never places a second one."""
+    if sig["kind"] != pos.REJECTED:
+        return sig
+    pos.validate(dict(sig, kind=pos.ENTRY))         # a refusal must carry the price and the lots of the trade it refuses
+    logger.warning("%s, entry %s: refused now (%s), but an earlier run already placed its buy - that order is settled instead",
+                   sig["playbook"], sig["entry_ts"], sig["refused_reason"])
+    return {k: v for k, v in dict(sig, kind=pos.ENTRY).items() if k != "refused_reason"}
 
 
 def make_broker():
@@ -284,7 +297,7 @@ def apply(conn, sig, dry_run, now, send, telegram_enabled=TELEGRAM_ENABLED, opti
                 raise RuntimeError(f"{sig['kind']} is for a stored real trade only, and has no dry run ({pos.key(sig)})")
             if not dry_run and is_live(cursor, sig, row, live_playbook):
                 conn.rollback()         # the lock is not held while Dhan answers; live.py has its own guards
-                return run_live(conn, sig, row, send, dhan_factory, broker_factory,
+                return run_live(conn, settle_the_buy(sig), row, send, dhan_factory, broker_factory,
                                 time.monotonic() + 40 if deadline is None else deadline)
             lot_size, lot_from = None, None
             if row is None and sig["kind"] in pos.OPENING:

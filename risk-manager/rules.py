@@ -15,6 +15,8 @@ entry and exit strategies (stop, target, exit conditions) and close their own po
                  force_exit("DAILY LOSS EXIT") and no new trade for the rest of the day
                  One playbook's own trades per day (2026-12-20, config.MAX_TRADES_PER_PLAYBOOK: the 5 EMA short 3): at its
                  limit THAT playbook gets exit_only, the others are not touched
+  last entry     (2026-12-31, config.LAST_ENTRY_CLOSE: the 5 EMA short 12:00) on a candle closing after it THAT playbook gets no
+                 run: no trade, no REJECTED message. One holding a trade keeps following it, exit_only
   expiry day     (2026-12-26, config.OFF_ON_EXPIRY_DAY: the trend and the sweep) on the day the nearest option contract
                  expires those playbooks get no run at all: no trade, no REJECTED message. One holding a trade keeps
                  following it, exit_only. The day comes from the snapshot's near_expiry_ts, never from the weekday
@@ -37,8 +39,8 @@ THAT playbook holds a trade).
 import datetime
 import decimal
 
-from config import (ASK_VERSION, MAX_TRADES_PER_PLAYBOOK, MINUTE_PLAYBOOKS, NO_NEW_TRADE_FROM_CLOSE, OFF_ON_EXPIRY_DAY,
-                    RUN_VERSION, SESSION_CLOSE, TICK_SOURCE, TIME_EXIT_CANDLE)
+from config import (ASK_VERSION, LAST_ENTRY_CLOSE, MAX_TRADES_PER_PLAYBOOK, MINUTE_PLAYBOOKS, NO_NEW_TRADE_FROM_CLOSE,
+                    OFF_ON_EXPIRY_DAY, RUN_VERSION, SESSION_CLOSE, TICK_SOURCE, TIME_EXIT_CANDLE)
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 OPEN, WATCHING, CLOSED, REFUSED = "OPEN", "WATCHING", "CLOSED", "REFUSED"
@@ -210,6 +212,12 @@ def build_run(source, a, positions, tick_playbooks, alert_playbooks, confidence=
         n = sum(p["playbook"] == fn and p["status"] != REFUSED for p in positions)
         if n >= limit and playbooks.get(fn, {}).get("mode") == ENTRY_EXIT:
             playbooks[fn].update(mode=EXIT_ONLY, why=f"max trades per day for this playbook {n}/{limit}")
+    for fn, last in LAST_ENTRY_CLOSE.items():           # 2026-12-31: its entries are over; a trade it holds is still followed
+        if _t(newest + 300).time() > last:
+            if fn not in held:
+                playbooks.pop(fn, None)
+            elif playbooks.get(fn, {}).get("mode") == ENTRY_EXIT:
+                playbooks[fn].update(mode=EXIT_ONLY, why=f"no new trade of this playbook after {last:%H:%M}")
     if expiry_day:                                      # 2026-12-26: off today; a trade it already holds is still followed
         for fn in OFF_ON_EXPIRY_DAY:
             if fn not in held:

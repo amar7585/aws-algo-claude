@@ -387,6 +387,12 @@ Rejected on the way: the trade's nominal risk as its budget (the trend's stop li
 
 **Proven Wed 2026-12-30:** the first real buy (09:52) and sale (09:57), both filled in seconds at the limit price or better.
 
+**Since 2026-12-31 16:50 IST the 5 EMA trades Amar's own rule** ([strategy-five-ema-short](../strategy-five-ema-short/README.md)): entries 09:40 to 12:00, the SL trails, no target. A real trade's SL
+moves in our record only; an SL order waiting at Dhan is not built.
+
+**Possible later:** entries on the 09:20 to 09:35 candles. The 5-minute chain hands its first candle over at 09:40, so that needs its own plan
+(Amar 2026-12-31: "Build from 9:40").
+
 ### Build order
 
 | Phase | What | State |

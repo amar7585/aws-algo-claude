@@ -1,18 +1,17 @@
 """
-The 5 EMA short - the rules (Amar 2026-12-17 .. 12-20). PURE: candles and levels in, a candidate or an exit out.
+The 5 EMA short - the rules (Amar's own setup, 2026-12-30 and 12-31). PURE: candles and levels in, a candidate or a step out.
 
-    setup    a closed 5-min candle whose LOW is above the 5 EMA, near the 15-min high / low, PDH or PDL
-    entry    short at the CLOSE of the first later candle that trades below the setup candle's low
-    SL       the setup candle's high; a close already at or above it is no trade
-    target   1:2
-    again    every valid short is taken, also at a level that stopped one out earlier
+    alert    a closed 5-min candle whose LOW is above the 5 EMA, near the 15-min high / low, PDH or PDL
+    entry    the NEXT candle closes below the alert candle's low: short at that close. Any other next candle ends the alert
+    SL       the alert candle's high, or a near level lying just above it. It counts on a 5-min CLOSE above it, not on a touch
+    trail    no target: the SL moves down to each new swing high after the entry, never up
 
-A newer setup candle replaces the one waiting. A setup whose low trades is used up, whether or not it could be taken.
+The advance / decline count (breadth.py) is read only when a candidate is here. Near = within 0.08% of the level.
 The 15-min high / low count from the 09:30 candle on (the range is complete then), PDH / PDL all day.
 There is no time rule, trade count or loss limit here: the risk manager owns those.
 """
 
-from config import CANDLE_INTERVAL_SECONDS, EMA_PERIOD, LAST_LIVE_MINUTE, NEAR_PCT, TARGET_R
+from config import CANDLE_INTERVAL_SECONDS, EMA_PERIOD, LAST_LIVE_MINUTE, NEAR_PCT
 
 IST_OFFSET_SECONDS = 19800
 OPEN_MINUTE, RANGE_DONE_MINUTE = 9 * 60 + 15, 9 * 60 + 30
@@ -51,62 +50,76 @@ def levels(bars, daily):
             "pdh": float(daily["pd_high"]), "pdl": float(daily["pd_low"])}
 
 
-def near_levels(setup, lv):
-    out = []
-    for name, px in lv.items():
-        if name in ("orh", "orl") and ist_minute(setup["ts"]) < RANGE_DONE_MINUTE:
-            continue
-        band = px * NEAR_PCT / 100
-        if setup["low"] - band <= px <= setup["high"] + band:
-            out.append(name)
-    return out
+def usable_levels(alert, lv):
+    return {n: px for n, px in lv.items() if n not in ("orh", "orl") or ist_minute(alert["ts"]) >= RANGE_DONE_MINUTE}
 
 
-def broken_setup(bars, emas):
-    """(setup candle, its EMA) whose low the NEWEST candle trades below, or None."""
-    waiting = None
-    for b, e in zip(bars[:-1], emas[:-1]):
-        if waiting is not None and b["low"] < waiting[0]["low"]:
-            waiting = None
-        if b["low"] > e:
-            waiting = (b, e)
-    return waiting if waiting is not None and bars[-1]["low"] < waiting[0]["low"] else None
+def near_levels(alert, lv):
+    band = NEAR_PCT / 100
+    return [n for n, px in usable_levels(alert, lv).items() if alert["low"] - px * band <= px <= alert["high"] + px * band]
+
+
+def stop_of(alert, lv):
+    """(SL, the level it sits on or None): the alert candle's high, or the highest level lying just above it."""
+    name, stop = None, alert["high"]
+    for n, px in usable_levels(alert, lv).items():
+        if alert["high"] < px <= alert["high"] + px * NEAR_PCT / 100 and px > stop:
+            name, stop = n, px
+    return round(stop, 2), name
+
+
+def alert_candle(bars, emas):
+    """(alert candle, its EMA) that the NEWEST candle confirms by closing below its low, or None."""
+    if len(bars) < 2:
+        return None
+    a, b = bars[-2], bars[-1]
+    if int(b["ts"]) - int(a["ts"]) != CANDLE_INTERVAL_SECONDS:
+        raise RuntimeError(f"the candle before {clock(b['ts'])} is missing (the last one is {clock(a['ts'])})")
+    return (a, emas[-2]) if a["low"] > emas[-2] and b["close"] < a["low"] else None
 
 
 def evaluate(bars, emas, daily):
     """The newest candle: {"status": "none" | "stand_down" | "candidate", ...}."""
-    hit = broken_setup(bars, emas)
+    hit = alert_candle(bars, emas)
     if hit is None:
         return {"status": "none"}
-    setup, ema = hit
+    alert, ema = hit
     new = bars[-1]
     lv = levels(bars, daily)
-    near = near_levels(setup, lv)
+    near = near_levels(alert, lv)
     if not near:
-        return {"status": "stand_down", "reason": f"the {clock(setup['ts'])} setup is not near the 15-min high / low, PDH or PDL"}
-    entry, stop = round(new["close"], 2), round(setup["high"], 2)
-    if entry >= stop:
-        return {"status": "stand_down", "reason": f"the {clock(new['ts'])} candle closed {entry:.2f}, at or above the SL {stop:.2f}"}
-    risk = round(stop - entry, 2)
-    return {"status": "candidate", "entry_ts": int(new["ts"]), "entry": entry, "stop": stop, "risk": risk,
-            "target": round(entry - TARGET_R * risk, 2), "near": near, "levels": lv, "setup_ts": int(setup["ts"]),
-            "setup_low": setup["low"], "setup_ema": ema}
+        return {"status": "stand_down", "reason": f"the {clock(alert['ts'])} alert candle is not near the 15-min high / low, PDH or PDL"}
+    entry = round(new["close"], 2)
+    stop, on_level = stop_of(alert, lv)
+    return {"status": "candidate", "entry_ts": int(new["ts"]), "entry": entry, "stop": stop, "stop_level": on_level,
+            "risk": round(stop - entry, 2), "near": near, "levels": lv, "alert_ts": int(alert["ts"]),
+            "alert_low": alert["low"], "alert_ema": ema}
 
 
-def exit_step(bars, entry_ts, stop, target):
-    """The candle that ended the trade: {kind STOP | TARGET, candle_ts, price}, or None while it is open. Read from the
-    candle after the entry through the 15:10 candle. A candle that touches both is a STOP; a candle that opens beyond
-    either fills at its open."""
-    if not any(int(b["ts"]) == int(entry_ts) for b in bars):
+def follow(bars, entry_ts, stop, stored=None):
+    """The step the candles after the entry ask for, or None:
+        {"kind": "STOP" | "TRAIL", "candle_ts", "price"}     a candle closed above the SL: out at that close (TRAIL = it had moved)
+        {"kind": "STOP MOVE", "candle_ts", "stop", "swing_ts"}   the SL now, after the last swing high that lowered it
+    A swing high = a candle after the entry candle whose high is above the highs of the candles on both sides. The right-hand
+    candle completes it, and the new SL counts from the candle after that.
+    The whole trade is read again on every tick, so a missed tick or a lost SL move changes nothing. `stored` = the SL in our
+    table (None = never moved): it counts for the newest candle too, so a corrected candle can never raise an SL already set."""
+    i = next((n for n, b in enumerate(bars) if int(b["ts"]) == int(entry_ts)), None)
+    if i is None:
         raise RuntimeError(f"the entry candle {clock(entry_ts)} is not in today's candles")
-    for b in bars:
-        if int(b["ts"]) <= int(entry_ts) or ist_minute(b["ts"]) > LAST_LIVE_MINUTE:
-            continue
-        if b["high"] >= stop:
-            return {"kind": "STOP", "candle_ts": int(b["ts"]), "price": round(max(b["open"], stop), 2)}
-        if b["low"] <= target:
-            return {"kind": "TARGET", "candle_ts": int(b["ts"]), "price": round(min(b["open"], target), 2)}
-    return None
+    sl, move = float(stop), None
+    for k in range(i + 1, len(bars)):
+        b = bars[k]
+        if ist_minute(b["ts"]) > LAST_LIVE_MINUTE:
+            break
+        now = min(sl, float(stored)) if stored is not None and k == len(bars) - 1 else sl
+        if b["close"] > now:
+            return {"kind": "TRAIL" if now < float(stop) else "STOP", "candle_ts": int(b["ts"]), "price": round(b["close"], 2), "stop": now}
+        swing = bars[k - 1]
+        if k - 1 > i and swing["high"] > bars[k - 2]["high"] and swing["high"] > b["high"] and round(swing["high"], 2) < sl:
+            sl = round(swing["high"], 2)
+            move = {"kind": "STOP MOVE", "candle_ts": int(b["ts"]), "stop": sl, "swing_ts": int(swing["ts"])}
+    return move
 
 
 def closed_at(ts):

@@ -26,6 +26,7 @@ caller then sends the playbook's own text instead (a format problem never touche
 
 import datetime
 import html
+import re
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 NAMES = {"strategy-five-ema-short": "5 EMA", "strategy-trend-pullback": "TREND", "strategy-range-liquidity-sweep": "SWEEP"}
@@ -39,7 +40,8 @@ EXITS = {"STOP": "SL HIT", "TARGET": "TARGET HIT", "TRAIL": "TRAILING SL HIT", "
          "TIME EXIT": "CLOSED AT 3:15 PM", "DAILY LOSS EXIT": "DAILY LOSS LIMIT", "KILL SWITCH EXIT": "KILL SWITCH",
          "SOLD OUTSIDE": "SOLD OUTSIDE THE SYSTEM"}
 FORCED = ("DAILY LOSS EXIT", "KILL SWITCH EXIT")
-CLOSE_LINE = "on a 5-min close"      # the trend's SL is a 5-min CLOSE beyond the line, not a touch
+CLOSE_LINE = "on a 5-min close"      # these SLs count on a 5-min CLOSE beyond the line, not on a touch
+CLOSE_STOPS = ("strategy-trend-pullback", "strategy-five-ema-short")       # the 5 EMA since 2026-12-31 (Amar's rule)
 
 
 class Message(str):
@@ -102,8 +104,9 @@ def why(sig):
     """One line on the reason, from the signal key and the score only (what order-manager receives)."""
     pb, key = sig["playbook"], str(sig["signal_key"]).split("|")
     if pb == "strategy-five-ema-short" and len(key) >= 3:
-        return "Why: turned down at the " + " + ".join(LEVELS.get(x, x) for x in key[2].split("+")) \
-            if sig["direction"] == "short" else "Why: turned up at the " + " + ".join(LEVELS.get(x, x) for x in key[2].split("+"))
+        n = re.fullmatch(r"up(\d+)-down(\d+)", key[4]) if len(key) > 4 else None      # the advance / decline count at the entry
+        return (f"Why: turned {'down' if sig['direction'] == 'short' else 'up'} at the " + " + ".join(LEVELS.get(x, x) for x in key[2].split("+"))
+                + (f"; {n[2]} stocks down, {n[1]} up" if n else ""))
     if pb == "strategy-range-liquidity-sweep" and key:
         return f"Why: swept the {LEVELS.get(key[0], key[0])}, closed back inside"
     if pb == "strategy-trend-pullback":
@@ -144,7 +147,7 @@ def entry(sig, o):
     else:
         lines.append((f"Nifty {n0(px)} · {lots(n)}", True))
     if sig.get("stop_loss") is not None:
-        lines.append((f"SL {_dist(sig['stop_loss'], px)}" + (f" {CLOSE_LINE}" if sig["playbook"] == "strategy-trend-pullback" else ""), False))
+        lines.append((f"SL {_dist(sig['stop_loss'], px)}" + (f" {CLOSE_LINE}" if sig["playbook"] in CLOSE_STOPS else ""), False))
     if sig.get("t1_target") is not None and n > 1:
         lines.append((f"T1 {_dist(sig['t1_target'], px)}: book {n - 1} of {n}", False))
     if sig.get("target") is not None:
@@ -198,7 +201,7 @@ def rejected(sig):
 def stop_move(sig, row, money):
     """Amar 2026-12-24: "for SL moved there is no mention of partial booked" -> lots booked and open, each with its rupees
     in brackets (before charges, as the T1 message). A rupee figure that could not be read is left out.
-    The lots come from the index row: entered - open = booked (only the trend moves its stop, and it never re-enters)."""
+    The lots come from the index row: entered - open = booked (only the trend and the 5 EMA move a stop, and neither re-enters)."""
     e, sl, lot = float(row["open_avg"]), float(sig["stop_loss"]), int(row["lot_size"])
     better = round((sl - e) * (1 if sig["direction"] == "long" else -1))
     where = f"at entry {n0(e)}" if better == 0 else f"{abs(better)} pts {'better' if better > 0 else 'worse'} than entry {n0(e)}"

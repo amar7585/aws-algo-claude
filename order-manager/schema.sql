@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS algo.position_master (
     sell_avg                    numeric,
     open_avg                    numeric,             -- average price of the units still open (a re-entry resets it)
     stop_loss                   numeric,
-    tsl_stop_loss               numeric,             -- a moved stop (trend: to entry, then the trail)
+    tsl_stop_loss               numeric,             -- a moved stop (trend: to entry, then the trail; the 5 EMA since 2026-12-31: each new swing high)
     t1_target                   numeric,
     target                      numeric,
     risk_pts                    numeric,             -- entry - stop, index points (for R)

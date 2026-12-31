@@ -55,6 +55,11 @@ SESSION_CLOSE = datetime.time(15, 30)
 # A playbook not named here has no limit of its own.
 MAX_TRADES_PER_PLAYBOOK = {"strategy-five-ema-short": 3}
 
+# ONE PLAYBOOK'S LAST ENTRY (Amar 2026-12-31: his 5 EMA rule trades "9 to 12"). A candle that closes AT this time may still be
+# entered, a later one not. Without a trade the playbook then gets no run for the rest of the day, so it sends no message for
+# what it would have skipped; one holding a trade follows it to its exit. A playbook not named here has only the 15:00 rule.
+LAST_ENTRY_CLOSE = {"strategy-five-ema-short": datetime.time(12, 0)}
+
 # OFF ON AN EXPIRY DAY (Amar 2026-12-26: "we will disable sweep and trend playbook on expiry keep 5ema for now" -> "Yes,
 # deploy it"). On the day the nearest NIFTY option contract expires (weekly or monthly) these playbooks get no run: they are
 # not invoked, so they take no trade and send no message. One already holding a trade still follows it to its exit.
