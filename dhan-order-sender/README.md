@@ -5,7 +5,7 @@
 **The only function that can place, change or cancel a Dhan order.** It holds no trading logic and no database access: it sends
 what [order-manager](../order-manager/README.md) hands it, and says what Dhan answered.
 
-Dhan takes orders only from a registered fixed address. This function sits in the order server's private Lambda subnet and has
+Dhan takes orders only from a registered fixed address (since 2027-01-01 one of two: the order server in zone 1b or 1c). This function sits in the order server's private Lambda subnet and has
 no other way out, so its traffic leaves from the server's address (`2406:da1a:180f:6102::d4a1`, registered at Dhan by Amar).
 order-manager stays outside, so paper trades, records and alerts go on when the server is down.
 

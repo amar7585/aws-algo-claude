@@ -29,7 +29,7 @@ Modules:
     pd_levels.py   PDH / PDL without the closing auction, pure (2026-12-20)
     width_profile.py  the normal 5-min width per clock slot, pure
     notify.py      Telegram (and the old 09:35 message)
-    server.py      stops the order server in the evening run (2026-12-28)
+    server.py      stops both order servers in the evening run (2026-12-28, two since 2027-01-01)
     brief.py       the morning brief - every line pure (2026-11-22)
     chain.py       option-chain aggregates, a VERBATIM copy of intraday-fno-poller/chain.py
 
@@ -326,8 +326,8 @@ def evening_run(event, today):
     The evening schedule's run: READS ONLY (decision E2) - no candle, no daily read,
     no width profile is written. EVENING_BRIEF=on sends; unset logs it (shadow).
 
-    Before anything else it stops the order server (server.py, 2026-12-28), so a failed
-    brief cannot leave it on; every message below ends with the line that says it is off.
+    Before anything else it stops the order servers (server.py, 2026-12-28), so a failed
+    brief cannot leave one on; every message below ends with the line that says they are off.
 
     Same failure rules as the morning brief (Amar, 2026-11-22):
     - a brief with a gap goes out with the gap marked and the gap is LOGGED AT

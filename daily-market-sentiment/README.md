@@ -285,6 +285,15 @@ daily read, no width profile) and the brief itself is not stored (every number i
 | NEXT SESSION | the day + the expiry list | PDH / PDL for tomorrow ([without the auction](#pdh--pdl-without-the-closing-auction-2026-12-20)), and the next weekly expiry. No PDC since 2026-12-23: the official close is not out at 15:45 |
 | SYSTEM | counts | 5-min candles, 15-min rows (+ option rows), 5-min option snapshots stored today |
 
+**2027-01-01: the evening run stops both order servers** (Amar: "at end of day stop both"). The morning starts one of the two
+([auth-dhan-broker](../auth-dhan-broker/README.md#the-order-servers-2026-12-28-two-since-2027-01-01)); whichever is on is stopped here, and one
+that will not stop does not keep the other on. The line is the same; a failure names the zone:
+`Order server: STOP FAILED, ap-south-1b still running`. Everything below still holds.
+- **Deployed 2027-01-01 10:27 IST:** CodeSha256 `965GA3B/…` (`handler`, `config`, `server` changed, the other 11 modules unchanged).
+  **Rollback: version 11** = `7DaJ+euF…`, and remove the `purpose` tag from the 1c server.
+- **Checked:** 13 + 11 offline cases; live at 10:28 for 2026-12-25 with `skip_telegram`: servers left alone before 15:30,
+  nothing sent. **Not yet seen live: the 15:45 stop with two servers.**
+
 **2026-12-28: the evening run stops the order server** (Amar: "shutdown with the evening brief message so it will be
 acknowledged that ec2 instance is turned off"). auth-dhan-broker starts it with the token; `server.py` stops it here,
 **before anything else in the run**, so a failed brief cannot leave it on, and waits until EC2 says it is off
@@ -393,7 +402,7 @@ brief.py         the morning brief, every line pure (2026-11-22)
 evening.py       the evening brief, every line pure (2026-11-23)
 pd_levels.py     PDH / PDL without the closing auction (2026-12-20)
 phone.py         the phone layout of both briefs, pure (live since 2026-12-23)
-server.py        stops the order server in the evening run (2026-12-28)
+server.py        stops both order servers in the evening run (2026-12-28, two since 2027-01-01)
 chain.py         option-chain aggregates - VERBATIM COPY of intraday-fno-poller/chain.py
 config.py        this function's tunables
 params.py        the Dhan token and Telegram config

@@ -24,7 +24,7 @@ refresh failure should raise its own alarm rather than fail a session.
    calls `POST /app/generateAccessToken` with client id + PIN + that code,
    reads the expiry out of the returned JWT's `exp` claim, writes token and
    expiry to `/algo/dhan/token`, and **then** enables those fourteen schedules.
-5. **Last** — starts the order server and waits until EC2 says it is running
+5. **Last** — starts an order server (zone 1b, else 1c), waits until EC2 says it is running and points the order traffic at it
    ([below](#the-order-server-2026-12-28)).
 
 Any failure raises. There is no fallback, because there is nothing to fall back
@@ -210,32 +210,49 @@ cannot fire in practice: the morning refresh (07:30–08:30, its last retry by
 lives 24 hours. All a returned token achieved
 was putting a live credential on the console Test screen.
 
-## The order server (2026-12-28)
+## The order servers (2026-12-28, two since 2027-01-01)
 
 Amar, 2026-12-28: "start vm when token update so if it fails you can notify via message and there can be
 room to check what went wrong and shutdown with the evening brief message ... so we can avoid start on
-holidays also."
+holidays also." Amar, 2027-01-01: "on both zone we will keep server off and in morning we will start one if fail
+then try second that is also failed then send message and at end of day stop both".
 
-Dhan takes live orders from one registered address only, and a Lambda's address changes. A small EC2
-server (`t4g.nano`, ap-south-1b) holds the fixed address. `server.py` starts it here, after the token is
-stored and the schedules are on; [daily-market-sentiment](../daily-market-sentiment/README.md)'s evening
-run stops it. Since 2026-12-29 the 5 EMA's real orders go through it, sent by [dhan-order-sender](../dhan-order-sender/README.md).
+Dhan takes live orders from registered addresses only, and a Lambda's address changes. Two small EC2 servers
+(`t4g.nano`) each hold a fixed address; an address belongs to one zone, so each server has its own, both registered:
 
+| Zone | Server | Its address at Dhan (shown on the server in EC2) |
+|---|---|---|
+| ap-south-1b, tried first | `i-0ce1e932d8e37f227` | the secondary entry |
+| ap-south-1c | `i-0b8a9e20ee998b6aa` | the primary entry |
+
+`server.py` starts **one** of them here, after the token is stored and the schedules are on, and points the order
+traffic at it (the one route out of `dhan-order-sender`'s subnet, `rtb-00ff797c38c85a2fb`).
+[daily-market-sentiment](../daily-market-sentiment/README.md)'s evening run stops both.
+
+- **Why two:** a stopped server can start only in its own zone, and AWS can have no free machine there
+  (`InsufficientInstanceCapacity`). Zone 1b refused for about three minutes on 2026-12-28 and for over an hour on
+  2027-01-01, while 1c had one.
+- **The tries:** 1b, and if it is refused 1c at once; both refused = 20 s later again, for up to 5 minutes in all, less if
+  "Invalid TOTP" retries used up the run. A start that AWS accepts but that does not run within 60 s also moves on.
+  A missing permission is not retried. A server that is already on is used as it is.
+- **Nothing started raises** `OrderServerError: Token OK, NO order server started: <reason per zone>`, with a command to
+  try again. error-notifier sends it as one alert. The token and the schedules are already in place, and nothing
+  re-runs the function (async retries 0).
+- **By hand:** `{"only": "order_server"}` runs this step alone and leaves the token as it is. Starting a server in the
+  console is not enough: the order traffic must also be pointed at it, and this does both.
 - **A holiday or a weekend starts nothing**: the run ends before a token is minted. A failed token starts nothing either.
-- **AWS can refuse a start** (`InsufficientInstanceCapacity`: no free machine of this size in the zone; refused for
-  about three minutes on 2026-12-28). That is retried every 20 s for up to 5 minutes, less if "Invalid TOTP"
-  retries used up the run. A missing permission or a missing server fails at once.
-- **A server that does not start raises** `OrderServerError: Token OK, order server NOT started: <reason>`, with the
-  command to start it by hand. error-notifier sends it as one alert. The token and the schedules are already in place,
-  and nothing re-runs the function (async retries 0).
-- "Running" is EC2's word for the machine. It does not prove that a request gets through the server.
-- The server is found by its tag `purpose = dhan-order-gateway`, not its id, so a rebuilt server needs no change here.
+- "Running" is EC2's word for the machine. It does not prove that a request gets through; `dhan-order-sender`'s
+  `{"action": "check"}` does. If the running server fails during the day, nothing switches to the other one by itself.
+- The servers are found by their tag `purpose = dhan-order-gateway`, one per zone in `ORDER_SERVER_ZONES`, so a rebuilt
+  server needs no change here. The role may start only tagged servers and change only that one route table.
 
-**Deployed 2026-12-28 21:18:16 IST**, CodeSha256 `Ybyzvqif…` (`handler`, `config` changed, `server` new; environment,
-layers and timeout unchanged). **Rollback: version 2** = `RJzHWxGN…`.
-Tested: 18 offline cases; the real start with this role in a throwaway Lambda (10.6 s, the fixed address, Dhan reached
-through it); the whole new handler in a throwaway Lambda with the Dhan login, the token write and the schedule switch
-replaced. **First live day Tue 2026-12-29:** started with the 07:45 run, stopped with the 15:45 evening brief.
+**Deployed 2027-01-01 10:27 IST**, CodeSha256 `HKz2623b…` (`handler`, `config`, `server` changed; environment, layers and
+timeout unchanged; the `order-server-start` policy gained `ec2:ReplaceRoute` on the one table). **Rollback: version 3** =
+`Ybyzvqif…`, and remove the `purpose` tag from the 1c server: that code expects one tagged server.
+Tested: 24 offline cases; live `{"only": "order_server"}` at 10:27 with 1c already on (used as it is, route set), then
+Dhan's check through it: orders allowed, `PRIMARY_MATCH`. **Not yet seen live: a start that falls over from 1b to 1c.**
+
+One server, 2026-12-28 21:18 to 2027-01-01: version 3 = `Ybyzvqif…`, first live day Tue 2026-12-29.
 
 ## Why there is no renew path
 

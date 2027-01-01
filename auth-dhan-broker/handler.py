@@ -12,7 +12,7 @@ session functions never have to authenticate themselves.
                                           ├──▶ "Invalid TOTP" ──▶ wait 5 min, fresh code, retry (×2)
                                           ├──▶ any other refusal, or the last retry ──▶ raise
                                           └──▶ ENABLE daily + intraday schedules
-                                                 └──▶ START the order server (last)
+                                                 └──▶ START an order server: 1b, else 1c (last)
 
 Trigger: EventBridge Scheduler, one schedule per weekday, Asia/Kolkata —
 Mon 07:30, Tue 07:45, Wed 08:00, Thu 08:15, Fri 08:30. A token lives exactly
@@ -50,7 +50,7 @@ Module layout:
     db.py         the trading-holiday reads
     notify.py     the holiday notice
     schedules.py  switching the session schedules on and off
-    server.py     starting the order server, after everything else (2026-12-28)
+    server.py     starting one of the two order servers, after everything else (2026-12-28, two since 2027-01-01)
     handler.py    the order those happen in, which is the load-bearing part
 
 Packaging notes:
@@ -137,6 +137,11 @@ def _generate_with_retry(client_id, pin, totp_secret, context):
             time.sleep(TOTP_RETRY_DELAY_SECONDS)
 
 
+def _server_seconds(context):
+    """What this invocation can still spend on the order servers."""
+    return context.get_remaining_time_in_millis() / 1000 - _SERVER_HEADROOM_SECONDS if context else None
+
+
 def lambda_handler(event, context):
     """EventBridge Scheduler entry point.
 
@@ -146,6 +151,12 @@ def lambda_handler(event, context):
     consumers read that from the parameter.
     """
     started = time.time()
+
+    # By hand only, after a morning when no order server could be started: that
+    # step alone, with today's token left as it is (2027-01-01).
+    if (event or {}).get("only") == "order_server":
+        return {"status": "success", "only": "order_server", "order_server": start_order_server(_server_seconds(context))}
+
     today = today_ist()
 
     # Only reachable by hand: the cron is MON-FRI. The session schedules are
@@ -220,9 +231,5 @@ def lambda_handler(event, context):
     # LAST, and only on a trading day with a stored token. If it fails it raises
     # (error-notifier tells the phone) - the token and the schedules above are
     # already in place, and nothing re-runs this function: its async retries are 0.
-    left = (
-        context.get_remaining_time_in_millis() / 1000 - _SERVER_HEADROOM_SECONDS
-        if context else None
-    )
-    result["order_server"] = start_order_server(left)
+    result["order_server"] = start_order_server(_server_seconds(context))
     return result

@@ -16,9 +16,9 @@ playbook trades on paper.
 | Component | Status |
 |---|---|
 | [instrument-master-loader](instrument-master-loader/README.md) | **running** — monthly, 16,656 instruments in the 2026-12-01 load |
-| [auth-dhan-broker](auth-dhan-broker/README.md) | **running** — TOTP token to SSM, weekdays 07:30 Mon → 08:30 Fri; also the holiday gate that arms the day's schedules. Since 2026-12-28 it starts the order server after the token |
+| [auth-dhan-broker](auth-dhan-broker/README.md) | **running** — TOTP token to SSM, weekdays 07:30 Mon → 08:30 Fri; also the holiday gate that arms the day's schedules. Its last step starts an order server: zone 1b, else 1c (two servers since 2027-01-01) |
 | [trading-calendar](trading-calendar/README.md) | **live** — `algo.trading_holiday`, 26 NSE weekday holidays: 16 for 2026, 10 for 2027 |
-| [daily-market-sentiment](daily-market-sentiment/README.md) | **running** — daily candles + daily read + the morning brief, weekdays 09:35; the evening brief, 15:45 (since 2026-11-23), which since 2026-12-28 also stops the order server. Since 2026-12-20 PDH / PDL leave out the closing auction |
+| [daily-market-sentiment](daily-market-sentiment/README.md) | **running** — daily candles + daily read + the morning brief, weekdays 09:35; the evening brief, 15:45 (since 2026-11-23), which since 2026-12-28 also stops the order servers. Since 2026-12-20 PDH / PDL leave out the closing auction |
 | [neon-db-driver layer](layers/neon-db-driver/README.md) | **built** — pg8000 |
 | [neon-access layer](layers/neon-access/README.md) | **built** — shared epoch/IST, Neon connection, SSM reads |
 | [market-classifier layer](layers/market-classifier/README.md) | **built** — ONE classification, run on daily candles and on 5-minute candles |
@@ -36,7 +36,7 @@ playbook trades on paper.
 | [strategy-gamma-blast](strategy-gamma-blast/README.md) | **live since 2026-12-29 22:30 IST, paper, 1 lot** (first expiry day Tue 2027-01-05) — the expiry-day gamma blast: between 14:00 and 15:00 on the day the option expires it buys the ATM call or put whose price jumps 20% in one minute; sold below the price the jump began from, or at 15:15. Option prices only. **Its own timer, every minute 13:59 to 15:19**, not the 5-min tick; it asks `risk-manager` before every buy and every minute while it holds |
 | [order-manager](order-manager/README.md) | **running** — deployed 2026-11-22 21:16 IST (P1); called by the sweep since P2a (2026-11-22 22:16), by trend and risk-manager since P2b (2026-11-23) — the one common order manager. One signal per synchronous call → `position_master` (on paper no order is placed, the step updates the position) + the caller's own message, sent once in the same transaction. The only writer of `position_master` and, since P2b, the only sender of trade messages. **Since 2026-11-28 18:08 IST (`OPTION_PAPER=on`, from Mon 2026-11-30) it also paper-trades the 1 ITM option** on every applied step that changes quantity: CE one strike below ATM for a long, PE one strike above for a short, nearest weekly expiry (the next on its expiry day), priced live from Dhan (data reads only, no order) → `option_paper_position`, with one option line added to the playbook's message. **Since 2026-12-01 08:52 IST it stores the risk manager's confidence score** on each opening row (`position_master.confidence`, record only) and adds one `confidence …` line to the entry message; since 2026-12-09 17:51 IST that line shows the VWAP part and no longer says record only (the trend's lots follow the score). **Since 2026-12-29 the 5 EMA's trades are real Dhan orders instead of paper** (the switch is `LIVE_PLAYBOOK`, on since 22:27 IST): sent through `dhan-order-sender`, each stored in `order_master` before it is sent. **Since 2026-12-30** a real trade that was sold in the Dhan app is closed at that sale's price (`SOLD OUTSIDE`, asked by risk-manager; no order is sent) |
 | [dhan-order-sender](dhan-order-sender/README.md) | **running** — deployed 2026-12-29 21:20 IST — the only function that can place, change or cancel a Dhan order. It sends what order-manager hands it and says what Dhan answered; no trading logic, no database. No real order has gone through it yet (2026-12-29) |
-| [order server](docs/architecture.md#how-a-real-order-reaches-dhan) | **running in market hours** since 2026-12-29 — a small EC2 machine (`t4g.nano`) that only holds the fixed address registered at Dhan. Started with the morning token, stopped with the evening brief, so it stays off on holidays |
+| [order servers](docs/architecture.md#how-a-real-order-reaches-dhan) | **one runs in market hours** since 2026-12-29, two to choose from since 2027-01-01 — small EC2 machines (`t4g.nano`) in zones 1b and 1c, each only holding its own fixed address registered at Dhan. Started with the morning token (1b, else 1c), both stopped with the evening brief, so they stay off on holidays |
 
 ## Documentation
 
@@ -90,7 +90,7 @@ aws-algo-claude/
 │   ├── handler.py                entry point
 │   ├── dhan.py params.py         the TOTP login; the token in SSM
 │   ├── db.py schedules.py        the holiday read; switches the day's schedules
-│   ├── server.py notify.py       starts the order server (2026-12-28); Telegram
+│   ├── server.py notify.py       starts an order server, 1b else 1c; Telegram
 │   ├── config.py
 │   └── README.md
 ├── daily-market-sentiment/       Lambda: daily candles, daily read, morning + evening brief
@@ -99,7 +99,7 @@ aws-algo-claude/
 │   ├── dhan.py db.py             charts client; Neon upserts
 │   ├── sentiment.py chain.py     the daily read; the option-chain numbers
 │   ├── brief.py evening.py       the morning brief; the evening brief
-│   ├── phone.py server.py        the briefs' phone layout; stops the order server (2026-12-28)
+│   ├── phone.py server.py        the briefs' phone layout; stops both order servers
 │   ├── pd_levels.py              PDH / PDL without the closing auction
 │   ├── width_profile.py          the normal 5-min width per clock slot
 │   ├── notify.py                 Telegram
@@ -213,7 +213,7 @@ Two planes on different clocks, deliberately uncoupled:
   It reads `algo.trading_holiday`: on a holiday it **disables** the daily and
   intraday schedules and stops without minting anything; otherwise it mints a
   Dhan access token via TOTP, writes it to SSM, and **enables** those schedules.
-  Its last step, since 2026-12-28, starts the order server.
+  Its last step starts an order server: zone 1b, else 1c.
   So no session function authenticates itself, nothing is refreshed by hand, and
   nothing is invoked on a holiday at all.
 - **Each weekday at 09:35** — `daily-market-sentiment` fetches daily candles for
@@ -226,7 +226,7 @@ Two planes on different clocks, deliberately uncoupled:
   schedule, sends the evening brief: the close, VIX, the levels filled, the
   option chain, the day's trend, the paper trades, tomorrow's levels (its
   ALERTS line went with the raw alerts, 2026-11-23). It writes nothing to the
-  database; since 2026-12-28 it also stops the order server and the brief says so.
+  database; it also stops both order servers and the brief says so.
   Both schedules are in `auth-dhan-broker`'s holiday gate.
 - **Every quarter hour, first** — `intraday-market-sentiment` starts 5 seconds
   after it on its own timer (24×/day, since 2026-12-30) and **measures** the

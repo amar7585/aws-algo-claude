@@ -39,7 +39,7 @@ Two planes run on different clocks and are deliberately **not** coupled:
 | Plane | Cadence | Trigger | Status |
 |---|---|---|---|
 | Instrument master refresh | monthly | EventBridge Scheduler cron | **built** |
-| Broker token refresh | daily, weekdays 07:30 Mon → 08:30 Fri | EventBridge Scheduler cron, one per weekday | **built** (its last step starts the order server, since 2026-12-28) |
+| Broker token refresh | daily, weekdays 07:30 Mon → 08:30 Fri | EventBridge Scheduler cron, one per weekday | **built** (its last step starts an order server, since 2026-12-28; 1b, else 1c, since 2027-01-01) |
 | Daily candles + daily read | daily, weekdays 09:35 | EventBridge Scheduler cron | **built** |
 | Intraday candles | after every quarter hour, 09:45–15:35, **last**: about 80 s after it, behind the sentiment and the playbooks (since 2026-12-30) | EventBridge Scheduler cron (its own trio); it invokes nothing | **built** |
 | Intraday market measurement | 5 s after every quarter hour, 24×/day, **first** (since 2026-12-30) | EventBridge Scheduler cron (its own trio; until 2026-12-30 an invoke from `intraday-data-loader`) | **built** |
@@ -51,7 +51,7 @@ Two planes run on different clocks and are deliberately **not** coupled:
 | Trend pullback playbook | on an alert whose `day_trend` is up or down | invoke from `strategy-manager` (`TREND_PLAYBOOKS`) | **built** (sending since 2026-11-11 16:56; shadow from 2026-11-09 22:33). Since P2b (2026-11-23) also on every tick while it holds a position: its exit mode, the decided trail. Not run on an expiry day since 2026-12-26 |
 | Order manager (the position record, paper and real) | one signal per synchronous call, from a playbook or the risk manager | invoke | **built, running**: deployed 2026-11-22 21:16 IST; called by the sweep since P2a (22:16 that day), by trend and risk-manager since P2b (2026-11-23). The only writer of `position_master` and the only sender of trade messages; on paper no order is placed. Since 2026-11-28 18:08 (`OPTION_PAPER=on`, from Mon 2026-11-30) also the paper 1 ITM option on every applied step that changes quantity → `option_paper_position`, priced by Dhan option-chain / quote reads (data only; a Dhan failure raises and the whole step rolls back). Since 2026-12-01 08:52 IST it also stores the risk manager's confidence score on each opening row (`position_master.confidence`) and adds one line to the entry message — record only. **Since 2026-12-29 the 5 EMA's trades are real Dhan orders** (`LIVE_PLAYBOOK`, switched on by Amar 22:27 IST) → `order_master` |
 | Real orders | one action per synchronous call from `order-manager`, for a real trade only (since 2026-12-29) | invoke | **built, running** as `dhan-order-sender`: the only function that can place, change or cancel a Dhan order. No real order has gone out yet (2026-12-29) |
-| Order server | on a trading day, from the morning token to the evening brief | started by `auth-dhan-broker`, stopped by `daily-market-sentiment` | **built, running** since 2026-12-28 21:18; first day Tue 2026-12-29. An EC2 `t4g.nano` that only holds the address registered at Dhan |
+| Order server | on a trading day, from the morning token to the evening brief | started by `auth-dhan-broker`, stopped by `daily-market-sentiment` | **built, running** since 2026-12-28 21:18; first day Tue 2026-12-29; two since 2027-01-01 10:27, in zones 1b and 1c, one of them on. An EC2 `t4g.nano` that only holds an address registered at Dhan |
 | Range sweep playbook | on every 5-min tick since 2026-11-14 (before that on a no-trend `sideways\|range-bound` alert); entries when price is within the levels (PDH/PDL, 15-min high/low) and the regime is not `volatile-expansion` — no bias, no trend test (since 2026-11-15 09:33); after entry, 3 lots: 2 booked at T1, the 15-min range midpoint, the last to T2 on a stop that never moves, plus the exit / one re-entry and the 15:15 close (since 2026-11-22); since P2b (2026-11-23) its messages go through `order-manager`, and after 15:00 / at 15:15 it acts on the risk manager's mode; not run on an expiry day since 2026-12-26, so `playbook_alerts` gets no rows that day | invoke from `strategy-manager` (`TICK_PLAYBOOKS`) | **built, running** |
 | 5 EMA short playbook | on every 5-min tick since 2026-12-20 (first session Mon 2026-12-21): **since 2026-12-31 16:50 IST Amar's own rule**: a candle wholly above the 5 EMA at the 15-min high / low, PDH or PDL, then a short when the next candle closes below its low, only while more of the Nifty 50 stocks are down than up; the SL counts on a 5-min close and moves down to each new swing high, no target; 1 lot, its own one position; no entry after 12:00, and at 15:15 and on every limit it acts on the risk manager's mode; since 2026-12-26 the only 5-minute playbook that runs on an expiry day | invoke from `strategy-manager` (`TICK_PLAYBOOKS`) | **built, live**: on paper from 2026-12-20, real Dhan orders since 2026-12-29 22:27 IST |
 | Expiry-day gamma blast playbook | every minute 13:59 to 15:19, trades only on the day the option expires (first Tue 2027-01-05): the ATM call or put up 20% in one minute is bought, 1 lot; sold below the jump's start or at 15:15; no buy from 15:00. Option prices only. The risk manager answers before every buy and every minute while it holds | its own three EventBridge schedules, not the 5-min chain | **built, live on paper since 2026-12-29** |
@@ -119,27 +119,30 @@ carries `updated_at >=` the first of the current month.
 
 ## How a real order reaches Dhan
 
-Since 2026-12-29, for the 5 EMA short only. Dhan accepts an order only from one address registered with it, and a
-Lambda's address changes. So one small server holds the address, and all code and trading logic stay on Lambda.
+Since 2026-12-29, for the 5 EMA short only. Dhan accepts an order only from an address registered with it (two at
+most), and a Lambda's address changes. So a small server holds the address, and all code and trading logic stay on Lambda.
+Since 2027-01-01 there are two such servers, in zones 1b and 1c, each with its own registered address: AWS had no free
+machine in 1b that morning. One of them is on at a time.
 
 ```mermaid
 flowchart LR
     FIVE["strategy-five-ema-short"] -->|"entry / exit"| OM["order-manager<br/><i>stores the order, then sends it</i>"]
     OM --> ORD[("order_master")]
     OM -->|"place / modify / cancel"| SENDER["dhan-order-sender<br/><i>private subnet, no other way out</i>"]
-    SENDER --> GW["order server<br/><i>EC2 t4g.nano,<br/>the registered address</i>"]
+    SENDER --> GW["order server<br/><i>EC2 t4g.nano in 1b or 1c,<br/>a registered address</i>"]
     GW --> DHAN{{"Dhan orders"}}
     OM -.->|"reads: prices, orders, positions<br/>(no fixed address needed)"| DHANR{{"Dhan reads"}}
-    AUTH["auth-dhan-broker"] -.->|"starts it after the token"| GW
-    DAILY["daily-market-sentiment"] -.->|"stops it with the evening brief"| GW
+    AUTH["auth-dhan-broker"] -.->|"starts 1b, else 1c, after the token"| GW
+    DAILY["daily-market-sentiment"] -.->|"stops both with the evening brief"| GW
 ```
 
 - **`order-manager` stays outside that network**, so paper trades, records, messages and Dhan's reads go on when the
   server is down. A buy that cannot be sent is not taken; a sale that cannot be sent raises an alert and is retried.
 - **`dhan-order-sender` is the only function whose traffic uses the server.** Only `order-manager`'s role may invoke it.
 - **The server runs from the morning token** (07:30 Monday, 15 minutes later each day to 08:30 Friday) **to the evening
-  brief** (15:45), so not on holidays or weekends. That is about $1.20 a month (estimate, 2026-12-28)
-  instead of $2.77 running all the time. If it does not start, the morning run raises and the phone gets it.
+  brief** (15:45), so not on holidays or weekends. With two disks that is about $2 a month (estimate, 2027-01-01).
+  If neither starts, the morning run raises and the phone gets it. The start also points the order traffic (the one
+  route out of `dhan-order-sender`'s subnet) at the server that is on.
 - **The switch is `LIVE_PLAYBOOK` on `order-manager`.** Empty = every new trade on paper; an open real trade is still sold
   for real. The commands, the checks and the known limits are in the
   [order-manager README](../order-manager/README.md#real-dhan-orders-for-the-5-ema).
@@ -303,8 +306,8 @@ These hold across the whole system and are the reason it is built this way.
 ## Deployment shape
 
 Everything is a **zip-packaged Lambda with a pure-Python layer** — no container
-images, no Docker build. The one exception, since 2026-12-28, is the order server,
-an EC2 machine that holds the address registered at Dhan and no trading code
+images, no Docker build. The one exception, since 2026-12-28, is the order servers,
+two EC2 machines that each hold an address registered at Dhan and no trading code
 ([why](#how-a-real-order-reaches-dhan)).
 
 An earlier iteration moved to containerised ECS Fargate tasks on the grounds

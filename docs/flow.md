@@ -51,7 +51,7 @@ flowchart TD
         OM --> OPT[("option_paper_position<br/><i>the paper 1 ITM option, since 2026-11-28</i>")]
         OM --> ORD[("order_master<br/><i>the real Dhan orders, since 2026-12-29</i>")]
         OM -->|"sync: a real order,<br/>the 5 EMA only"| SENDER["<b>dhan-order-sender</b><br/><i>the only function that can<br/>place an order</i>"]
-        SENDER --> GW["<b>the order server</b><br/><i>EC2, the address registered at Dhan</i>"]
+        SENDER --> GW["<b>the order server</b><br/><i>EC2 in 1b or 1c, an address registered at Dhan</i>"]
         GW --> DHANO{{"Dhan orders"}}
         DHANR{{"Dhan reads<br/><i>option chain, quotes;<br/>orders + positions of a real trade</i>"}} -.-> OM
         DHANR -.->|"one batched quote<br/>while an option is open"| RM
@@ -115,7 +115,7 @@ Read in clock order, a weekday looks like this:
 | Time (IST) | What runs | Trigger | Writes |
 |---|---|---|---|
 | monthly | `instrument-master-loader` | cron | `instrument_master` |
-| 07:30 Mon, 15 min later each day to 08:30 Fri | `auth-dhan-broker` | cron | `/algo/dhan/token`; then starts the order server (since 2026-12-28) |
+| 07:30 Mon, 15 min later each day to 08:30 Fri | `auth-dhan-broker` | cron | `/algo/dhan/token`; then starts an order server: zone 1b, else 1c |
 | 09:35 | `daily-market-sentiment` | cron | `candle_daily`, `daily_market_sentiment`, Telegram (the morning brief, since 2026-11-22), `intraday_width_profile` (today's normal 5-min width per slot, since 2026-11-12) |
 | every quarter hour 09:45–15:15, 5 s after it, and 15:30 (since 2026-12-30) | `intraday-market-sentiment` | **cron** (its own trio) | `intraday_fno_data`, `option_chain_snapshot` |
 | immediately after | `market-classifier` | **invoke** | `intraday_sentiments`, about 33 s after the quarter hour |
@@ -130,7 +130,7 @@ Read in clock order, a weekday looks like this:
 | on each playbook step, and each kill-switch close | `order-manager` | **synchronous invoke** | `position_master` (since 2026-12-01 with the entry's confidence score), `option_paper_position` (since 2026-11-28, from Mon 11-30: on each applied step that changes quantity, priced by a Dhan option-chain / quote read), Telegram (the playbook's message + the confidence line on an entry + one option line, once); for a real trade `order_master` (since 2026-12-29) |
 | on each real order `order-manager` places, changes or cancels (since 2026-12-29) | `dhan-order-sender` | **synchronous invoke** | nothing: it sends the order through the order server and answers what Dhan said |
 | last at every quarter hour, about 80 s after it, 09:45–15:30, + the sweep after 15:35 (since 2026-12-30) | `intraday-data-loader` | **cron** (its own trio) | the three candle tables |
-| 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it writes nothing; since 2026-12-28 it also stops the order server |
+| 15:45 (since 2026-11-23) | `daily-market-sentiment` — the evening brief | cron (its second schedule, input `{"brief": "evening"}`) | Telegram only — it writes nothing; it also stops both order servers |
 | on failure only | `error-notifier` | log subscription | Telegram |
 
 **The order at every quarter hour, since 2026-12-30** (Amar: "if there is run for
@@ -783,7 +783,7 @@ exactly the same way as a quiet market.
 | The manager's payload shape changes | `context_version` assertion in each strategy (now v3, since 2026-11-19) | raise — never a gate passing on a vanished input |
 | A strategy fails after dispatch | its own log group → `error-notifier` | reported from there; the manager cannot see it and does not claim to |
 | The daily read is missing or stale | `stale` flag from `created_at`, set where the row is read | logged by both the reader and the router; the sweep playbook stands down on its own gate, the trend playbook raises (no PDH/PDL to place) |
-| The order server does not start | `auth-dhan-broker` waits until EC2 says it is running | raise, after the token and the schedules are in place — the phone gets it before the session |
+| No order server starts (1b, then 1c, for 5 minutes) | `auth-dhan-broker` waits until EC2 says one is running | raise, after the token and the schedules are in place — the phone gets it before the session |
 | A real buy is not filled in 10 s | Dhan's order status | cancelled and confirmed, no trade, message `NOT BOUGHT` with the reason |
 | Dhan's answer to a real order is lost | no usable answer | Dhan's order book is asked for the order's own id; the order is never sent a second time |
 | A real sale is not done | Dhan's order status and positions | phone alert `REAL POSITION NOT SOLD`; retried twice within 3 minutes, then on every 5-min tick |
