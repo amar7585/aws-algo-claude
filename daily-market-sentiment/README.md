@@ -292,7 +292,8 @@ that will not stop does not keep the other on. The line is the same; a failure n
 - **Deployed 2027-01-01 10:27 IST:** CodeSha256 `965GA3B/…` (`handler`, `config`, `server` changed, the other 11 modules unchanged).
   **Rollback: version 11** = `7DaJ+euF…`, and remove the `purpose` tag from the 1c server.
 - **Checked:** 13 + 11 offline cases; live at 10:28 for 2026-12-25 with `skip_telegram`: servers left alone before 15:30,
-  nothing sent. **Not yet seen live: the 15:45 stop with two servers.**
+  nothing sent. **First live stop, 2027-01-01 15:45:** 1c off in 21 s, then the brief was delivered. A second stop by hand at
+  16:48 with `skip_telegram`: 1b off in 27 s, its line `Order server: off`. Not yet seen live: both on at once, or a failed stop.
 
 **2026-12-28: the evening run stops the order server** (Amar: "shutdown with the evening brief message so it will be
 acknowledged that ec2 instance is turned off"). auth-dhan-broker starts it with the token; `server.py` stops it here,

@@ -250,7 +250,9 @@ traffic at it (the one route out of `dhan-order-sender`'s subnet, `rtb-00ff797c3
 timeout unchanged; the `order-server-start` policy gained `ec2:ReplaceRoute` on the one table). **Rollback: version 3** =
 `Ybyzvqif…`, and remove the `purpose` tag from the 1c server: that code expects one tagged server.
 Tested: 24 offline cases; live `{"only": "order_server"}` at 10:27 with 1c already on (used as it is, route set), then
-Dhan's check through it: orders allowed, `PRIMARY_MATCH`. **Not yet seen live: a start that falls over from 1b to 1c.**
+Dhan's check through it: orders allowed, `PRIMARY_MATCH`. A real start with both off, 2027-01-01 16:47 after the close: 1b on
+at the first try in 8 s, the order traffic moved from 1c to 1b, orders allowed, `SECONDARY_MATCH`, no order sent.
+**Not yet seen live: a start that falls over from 1b to 1c, and a scheduled morning start (first one Mon 2027-01-04 07:30).**
 
 One server, 2026-12-28 21:18 to 2027-01-01: version 3 = `Ybyzvqif…`, first live day Tue 2026-12-29.
 
